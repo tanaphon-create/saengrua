@@ -1,0 +1,293 @@
+/* เครื่องล้างฟิล์ม: WebGL2 — เลนส์ → ชัตเตอร์ช้า → แสงฟุ้ง → เนื้อฟิล์ม */
+import { FILMS, LENSES, FILTERS, CAMERAS, RATIOS, by } from './data.js';
+
+const VS = `#version 300 es
+in vec2 p; out vec2 v; void main(){ v=p*.5+.5; gl_Position=vec4(p,0.,1.); }`;
+const H = `#version 300 es
+precision highp float; precision highp int; in vec2 v; out vec4 o;
+vec3 lin(vec3 c){ return pow(max(c,0.),vec3(2.2)); }
+`;
+const LENS = H + `
+uniform sampler2D uSrc; uniform vec2 uScale,uOff,uFocus,uJit;
+uniform float uMir,uAsp,uBar,uCA,uEdge,uSwirl,uTilt,uDof,uFish,uPrism;
+vec2 S(vec2 q){ vec2 u=vec2(q.x/uAsp*uMir,q.y); return u*uScale+.5+uOff+uJit; }
+vec3 one(vec2 q,float rn){
+  if(uCA==0.) return texture(uSrc,S(q)).rgb;
+  float k=uCA*rn*rn;
+  return vec3(texture(uSrc,S(q*(1.-k))).r, texture(uSrc,S(q)).g, texture(uSrc,S(q*(1.+k))).b);
+}
+vec3 full(vec2 q0){
+  float rm=length(vec2(uAsp,1.))*.5; vec2 q=q0; float mask=1.;
+  if(uFish>0.){
+    float hr=min(uAsp,1.)*.5; float r=length(q)/(hr*.97);
+    mask=1.-smoothstep(.985,1.,r); if(r>1.02) return vec3(0.);
+    q=normalize(q+1e-6)*tan(r*1.22)/tan(1.22)*hr*1.3;
+  } else if(uBar!=0.){ float r=length(q)/rm; q*=(1.+uBar*r*r)/(1.+uBar); }
+  float rn=length(q)/rm;
+  float b=uDof*smoothstep(.12,.72,length(q-uFocus))+uEdge*rn*rn*rn+uTilt*smoothstep(.09,.42,abs(q.y-uFocus.y));
+  if(b<.0007) return one(q,rn)*mask;
+  vec2 rd=normalize(q+1e-5), tg=vec2(-rd.y,rd.x); vec3 c=vec3(0.); float w=0.;
+  for(int i=0;i<24;i++){
+    float fi=float(i); float r=sqrt((fi+.5)/24.)*b, a=fi*2.399963;
+    vec2 e=r*vec2(cos(a),sin(a));
+    if(uSwirl>0.) e=mix(e, rd*e.x*.3+tg*e.y*1.7, uSwirl*smoothstep(.15,.6,rn));
+    vec3 s=one(q+e,rn); float l=dot(s,vec3(.33)); float k=1.+4.*l*l*l*l; c+=s*k; w+=k;
+  }
+  return c/w*mask;
+}
+void main(){
+  vec2 q=(v-.5)*vec2(uAsp,1.); vec3 c=full(q);
+  if(uPrism>0.){ vec3 a=full(q+vec2(.11,.05)), b=full(q-vec2(.12,.03));
+    float k=smoothstep(.02,.4,length(q-uFocus)); c=mix(c, c*.45+a*vec3(.42,.2,.18)+b*vec3(.13,.35,.37), k); }
+  o=vec4(c,1.);
+}`;
+const ACC = H + `uniform sampler2D uA,uB; uniform float uK; void main(){ o=vec4(mix(texture(uB,v).rgb,texture(uA,v).rgb,uK),1.); }`;
+const BRIGHT = H + `uniform sampler2D uA; uniform float uGainE,uThr; uniform vec2 uPx;
+void main(){ vec3 c=vec3(0.); for(int i=0;i<4;i++){ vec2 d=vec2(float(i%2)*2.-1.,float(i/2)*2.-1.); vec3 s=lin(texture(uA,v+d*uPx).rgb)*uGainE; float l=max(s.r,max(s.g,s.b)); c+=min(s,3.)*smoothstep(uThr,uThr+.5,l);} o=vec4(c*.25,1.); }`;
+const BLUR = H + `uniform sampler2D uA; uniform vec2 uDir;
+void main(){ vec3 c=vec3(0.); float w=0.; for(int i=-7;i<=7;i++){ float f=float(i); float k=exp(-f*f/18.); c+=texture(uA,v+uDir*f).rgb*k; w+=k; } o=vec4(c/w,1.); }`;
+const FILM = H + `
+uniform sampler2D uA,uB1,uB2,uOv; uniform vec2 uRes; uniform mat3 uMat;
+uniform vec3 uWB,uTint,uGrad,uGain,uGam,uLift,uSh,uHi;
+uniform float uGainE,uHal,uSoft,uMist,uStar,uStreak,uVig,uFlash,uPol,uBW,uCon,uSat,uFade,uStr,uGrain,uGS,uLeak,uSeed,uT,uDust,uCine,uVhs,uHasOv,uBalance,uUserCon,uUserSat;
+uint h(uint x){ x^=x>>16; x*=0x7feb352dU; x^=x>>15; x*=0x846ca68bU; x^=x>>16; return x; }
+float rnd(ivec2 p,int s){ return float(h(uint(p.x)+h(uint(p.y)+h(uint(s)))))/4294967295.; }
+float vn(vec2 p,int s){ ivec2 i=ivec2(floor(p)); vec2 f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(rnd(i,s),rnd(i+ivec2(1,0),s),f.x),mix(rnd(i+ivec2(0,1),s),rnd(i+ivec2(1,1),s),f.x),f.y); }
+vec3 get(vec2 u){
+  if(uVhs==0.) return texture(uA,u).rgb;
+  float ln=floor(u.y*240.); int ts=int(uT*30.);
+  u.x+=(rnd(ivec2(int(ln),0),ts)-.5)*.0022; float bar=smoothstep(.03,0.,u.y); u.x+=bar*(vn(vec2(ln*.3,uT*20.),3)-.5)*.12;
+  vec3 c=texture(uA,u).rgb, s=vec3(0.); for(int i=0;i<6;i++) s+=texture(uA,u-vec2(float(i)*.0032-.003,0.)).rgb; s/=6.;
+  float l=dot(c,vec3(.3,.59,.11)), sl=dot(s,vec3(.3,.59,.11)); c=l+(s-sl)*1.15;
+  return c;
+}
+vec3 leak(vec2 u){
+  int s=int(uSeed*9973.); float a=rnd(ivec2(1,7),s), dr=uCine>0.?uT*.7:0.;
+  float side=a<.4?u.x:(a<.8?1.-u.x:u.y); float al=a<.8?u.y:u.x;
+  float n=vn(vec2(al*2.3+dr,uSeed*50.),s)*.75+vn(vec2(al*6.+dr*2.,uSeed*20.),s+1)*.25;
+  float d=side/(.08+.75*n*n+.001); float k=exp(-d*2.4);
+  float c2=length((u-vec2(rnd(ivec2(3,1),s),rnd(ivec2(4,1),s)))*vec2(1.,.6)); float bl=exp(-c2*c2*16.)*.35*step(.5,rnd(ivec2(5,1),s));
+  return vec3(1.,.24,.04)*k*1.1+vec3(1.,.72,.25)*k*k*.9+vec3(1.,.4,.15)*bl;
+}
+void main(){
+  float asp=uRes.x/uRes.y; vec2 q=(v-.5)*vec2(asp,1.); float rm=length(vec2(asp,1.))*.5, rn=length(q)/rm;
+  vec3 src=get(v); vec3 c=lin(src)*uGainE*uWB;
+  vec3 b1=texture(uB1,v).rgb, b2=texture(uB2,v).rgb;
+  c*=1.+uFlash*(1.5*exp(-rn*rn*4.)-.55);
+  if(uPol>0.){ float l=dot(c,vec3(.3,.59,.11)); c=max(mix(vec3(l),c,1.32),0.); float sky=smoothstep(0.,.35,c.b-c.r); c*=1.-.38*sky; }
+  c*=uTint; c*=exp2(uGrad*2.*smoothstep(.35,1.,v.y));
+  if(uSoft+uMist>0.){ float m=uSoft+uMist; c=mix(c,max(c,b2*1.1),.35*m)+b2*.5*m+b1*.18*m; }
+  c+=b1*vec3(1.,.17,.03)*uHal*1.9+b2*vec3(1.,.15,.03)*uHal*.4;
+  if(uStreak>0.){ vec3 s=vec3(0.); float w=0.; for(int i=-14;i<=14;i++){ float f=float(i); float k=exp(-abs(f)*.17); s+=texture(uB1,v+vec2(f*.022,0.)).rgb*k; w+=k; } float l=dot(s/w,vec3(.33)); c+=vec3(.12,.38,1.)*l*7.; }
+  if(uStar>0.){ vec3 s=vec3(0.); for(int d=0;d<4;d++){ float a=.42+float(d)*1.5708; vec2 e=vec2(cos(a)/asp,sin(a)); for(int i=1;i<14;i++){ float f=float(i); s+=texture(uB1,v+e*f*.0095).rgb*exp(-f*.24); } } c+=s*.45; }
+  c*=1.-uVig*smoothstep(.25,1.12,rn);
+  vec3 neutral=pow(clamp(c,0.,1.),vec3(1./2.2));
+  vec3 f=max(uMat*c,0.)*exp2(uBalance);
+  f=mix(f, .72+.28*(1.-exp(-(f-.72)/.28)), step(.72,f));
+  vec3 x=pow(clamp(f,0.,1.),vec3(1./2.2));
+  x=pow(x,uGam);
+  x=uCon>=0.? mix(x,x*x*(3.-2.*x),uCon) : .5+(x-.5)*(1.+uCon);
+  float L=dot(x,vec3(.3,.59,.11)); x=L+(x-L)*uSat;
+  x=uLift+x*(uGain-uLift);
+  x+=uSh*(1.-L)*(1.-L)*1.6+uHi*L*1.3;
+  x=mix(neutral,x,uStr);
+  x=uUserCon>=0.? mix(x,smoothstep(0.,1.,x),uUserCon) : .5+(x-.5)*(1.+uUserCon*.7);
+  L=dot(x,vec3(.3,.59,.11)); x=L+(x-L)*uUserSat;
+  x=mix(x, x*.78+vec3(.15,.145,.155), uFade);
+  if(uLeak>0.){ vec3 l=clamp(leak(v)*uLeak*1.25,0.,1.); x=1.-(1.-clamp(x,0.,1.))*(1.-l); }
+  if(uHasOv>0.){ vec4 t=texture(uOv,v); x=mix(x,t.rgb,t.a); }
+  float lg=max(uRes.x,uRes.y); int ts=int(uT*(uCine>0.?18.:24.))+int(uSeed*777.);
+  if(uDust>0.){
+    vec2 g=v*vec2(asp,1.)*9.; ivec2 gi=ivec2(floor(g)); float r=rnd(gi,ts);
+    if(r<uDust*(uCine>0.?.09:.24)){ vec2 cc=vec2(rnd(gi,ts+1),rnd(gi,ts+2))*.7+.15; vec2 dd=fract(g)-cc; float an=rnd(gi,ts+3)*6.28; dd=mat2(cos(an),-sin(an),sin(an),cos(an))*dd; dd.y+=dd.x*dd.x*3.;
+      float hair=step(.6,rnd(gi,ts+5)); float sz=.012+.03*rnd(gi,ts+4); float m=hair>0.? smoothstep(.012,.004,abs(dd.y))*smoothstep(.2,.14,abs(dd.x)) : smoothstep(sz,sz*.5,length(dd));
+      x=mix(x, vec3(rnd(gi,ts+6)<.7?.95:.06), m*.75); }
+    if(uCine>0.){ for(int i=0;i<3;i++){ float px=rnd(ivec2(i,9),ts/7); float on=step(rnd(ivec2(i,8),ts/7),uDust*.55); float m=smoothstep(.0014,.0003,abs(v.x-px+(vn(vec2(v.y*3.,uT),i)-.5)*.004)); x=mix(x,vec3(.85,.8,.7),m*on*.4); } }
+  }
+  if(uCine>0.) x*=1.+(rnd(ivec2(2,2),ts)-.5)*.09;
+  if(uGrain>0.){ float sc=max(1.,lg/1250.)*uGS; vec2 gp=gl_FragCoord.xy/sc; float n=vn(gp,ts)*.6+vn(gp*1.9+17.,ts+3)*.4-.5; 
+    vec3 cn=vec3(vn(gp*.8,ts+11),vn(gp*.8,ts+12),vn(gp*.8,ts+13))-.5; float LL=clamp(dot(x,vec3(.33)),0.,1.); float a=uGrain*(.12+.75*sqrt(LL)*(1.-LL)+.05);
+    x+=(n+cn*(1.-uBW)*.35)*a*.62; }
+  if(uVhs>0.){ x*=.94+.06*sin(v.y*uRes.y*3.14159*min(1.,480./uRes.y)*1.); x+=(rnd(ivec2(gl_FragCoord.xy/max(1.,lg/900.)),ts)-.5)*.055; }
+  o=vec4(clamp(x,0.,1.),1.);
+}`;
+
+export class Engine {
+  constructor(canvas) {
+    this.cv = canvas;
+    const gl = this.gl = canvas.getContext('webgl2', { alpha:false, antialias:false, preserveDrawingBuffer:true, powerPreference:'high-performance' });
+    if (!gl) throw new Error('webgl2');
+    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; });
+    canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.init(); });
+    this.init();
+  }
+  init() {
+    const gl = this.gl;
+    this.hf = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
+    this.P = {}; this.T = {}; this.ovKey = null; this.size = '';
+    const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); return x; };
+    for (const [k, fs] of Object.entries({ lens:LENS, acc:ACC, bright:BRIGHT, blur:BLUR, film:FILM })) {
+      const p = gl.createProgram(), a = sh(gl.VERTEX_SHADER, VS), b = sh(gl.FRAGMENT_SHADER, fs);
+      gl.attachShader(p, a); gl.attachShader(p, b); gl.bindAttribLocation(p, 0, 'p'); gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(k + ': ' + gl.getShaderInfoLog(b) + gl.getProgramInfoLog(p));
+      this.P[k] = { p, u:{} };
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,3,-1,-1,3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    this.src = this.tex(gl.MIRRORED_REPEAT); this.ov = this.tex(gl.CLAMP_TO_EDGE);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  }
+  tex(wrap) {
+    const gl = this.gl, t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    for (const [k, x] of [[gl.TEXTURE_WRAP_S, wrap],[gl.TEXTURE_WRAP_T, wrap],[gl.TEXTURE_MIN_FILTER, gl.LINEAR],[gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, x);
+    return t;
+  }
+  target(name, w, h) {
+    const gl = this.gl, old = this.T[name];
+    if (old && old.w === w && old.h === h) return old;
+    if (old) { gl.deleteTexture(old.t); gl.deleteFramebuffer(old.f); }
+    const t = this.tex(gl.CLAMP_TO_EDGE);
+    if (this.hf) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    return this.T[name] = { t, f, w, h };
+  }
+  pass(prog, out, tex, uni) {
+    const gl = this.gl, P = this.P[prog]; gl.useProgram(P.p);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, out ? out.f : null);
+    gl.viewport(0, 0, out ? out.w : this.cv.width, out ? out.h : this.cv.height);
+    const loc = n => n in P.u ? P.u[n] : (P.u[n] = gl.getUniformLocation(P.p, n));
+    let i = 0;
+    for (const n in tex) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex[n]); gl.uniform1i(loc(n), i++); }
+    for (const n in uni) { const x = uni[n], l = loc(n); if (!l) continue;
+      if (typeof x === 'number') gl.uniform1f(l, x);
+      else if (x.length === 2) gl.uniform2fv(l, x); else if (x.length === 3) gl.uniform3fv(l, x);
+      else gl.uniformMatrix3fv(l, true, x); }
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  /* src: video/canvas/img, k: ผลจาก look(), W×H ขนาดออก */
+  render(src, k, W, H, o = {}) {
+    const gl = this.gl; if (this.lost) return;
+    if (this.cv.width !== W) this.cv.width = W; if (this.cv.height !== H) this.cv.height = H;
+    gl.activeTexture(gl.TEXTURE0);
+    if (!o.keep) { gl.bindTexture(gl.TEXTURE_2D, this.src); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); }
+    if (o.overlay) { if (this.ovKey !== o.overlay.key) { gl.bindTexture(gl.TEXTURE_2D, this.ov); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, o.overlay.cv); this.ovKey = o.overlay.key; } }
+    const A = this.target('a', W, H); this.pass('lens', A, { uSrc:this.src }, { ...k.lens, uAsp: W / H });
+    let img = A;
+    if (o.acc && o.acc < 1) {
+      const fresh = this.accSize !== W + 'x' + H; this.accSize = W + 'x' + H;
+      const x = this.target(this.flip ? 'c' : 'd', W, H), y = this.target(this.flip ? 'd' : 'c', W, H); this.flip = !this.flip;
+      this.pass('acc', x, { uA:A.t, uB:y.t }, { uK: fresh ? 1 : o.acc }); img = x;
+    } else this.accSize = '';
+    const qw = Math.max(8, W >> 2), qh = Math.max(8, H >> 2), ew = Math.max(4, W >> 3), eh = Math.max(4, H >> 3), s = .0016, a = W / H;
+    const b1 = this.target('b1', qw, qh), b2 = this.target('b2', qw, qh), e1 = this.target('e1', ew, eh), e2 = this.target('e2', ew, eh);
+    this.pass('bright', b1, { uA:img.t }, { uGainE:k.film.uGainE, uThr:k.thr, uPx:[1 / W, 1 / H] });
+    this.pass('blur', b2, { uA:b1.t }, { uDir:[s / a, 0] }); this.pass('blur', b1, { uA:b2.t }, { uDir:[0, s] });
+    this.pass('blur', e1, { uA:b1.t }, { uDir:[s * 5 / a, 0] }); this.pass('blur', e2, { uA:e1.t }, { uDir:[0, s * 5] });
+    this.pass('film', null, { uA:img.t, uB1:b1.t, uB2:e2.t, uOv:this.ov }, { ...k.film, uRes:[W, H], uHasOv: o.overlay ? 1 : 0 });
+  }
+}
+
+/* ---------- แปลงค่าที่ผู้ใช้ตั้ง → ค่าในเชเดอร์ ---------- */
+export const SHUTTERS = [4,2,1,1/2,1/4,1/8,1/15,1/30,1/60,1/125,1/250,1/500,1/1000];
+export const evOf = s => s.man ? Math.log2(s.sh * 60) + Math.log2(s.iso / 200) - 2 * Math.log2(s.f / 5.6) + s.ev : s.ev;
+export function aspect(s, sw, sh) {
+  const r = RATIOS[s.ratio]; if (!r) return sw / sh;
+  const land = s.orient === 'l' || (s.orient !== 'p' && sw > sh); return land ? r : 1 / r;
+}
+export function crop(s, sw, sh) {
+  const a = aspect(s, sw, sh), sa = sw / sh, z = s.zoom * by(LENSES, s.lens).zoom;
+  const x = (sa > a ? a / sa : 1) / z, y = (sa > a ? 1 : sa / a) / z;
+  return { a, scale:[x, y], off:[s.pan[0] * (1 - x) / 2, s.pan[1] * (1 - y) / 2], w: sw * x, h: sh * y };
+}
+export function look(s, sw, sh, c = {}) {
+  const f = by(FILMS, s.film), l = by(LENSES, s.lens), g = by(FILTERS, s.filter), cam = by(CAMERAS, s.cam), cr = crop(s, sw, sh);
+  const t = c.t || 0, k = (s.wb - 5500) / 4000, tn = s.tint / 100;
+  const dofA = s.man ? Math.max(0, Math.min(.03, .0068 * (5.6 / s.f - 1))) : 0;
+  const mist = g.mist, step = Math.floor(t * 18);
+  const j = cam.cine ? [Math.sin(step * 12.9) * .0011, Math.sin(step * 7.3) * .0018] : [0, 0];
+  const isoK = s.man ? Math.sqrt(s.iso / f.iso) : 1;
+  return {
+    a: cr.a, crop: cr, thr: mist + l.soft > 0 ? .45 : .72,
+    lens: { uScale: cr.scale, uOff: cr.off, uMir: s.mirror ? -1 : 1, uJit: j, uFocus: [(s.focus[0] - .5) * cr.a, .5 - s.focus[1]],
+      uBar:l.bar, uCA:l.ca, uEdge:l.edge, uSwirl:l.swirl, uTilt:l.tilt, uFish:l.fish, uPrism:g.prism, uDof: s.man ? Math.max(dofA, l.dof * Math.min(1.4, 2.8 / s.f)) : l.dof },
+    film: { uMat:f.mat, uWB:[2 ** (.55 * k + .12 * tn), 2 ** (-.22 * tn), 2 ** (-.6 * k + .12 * tn)], uTint:g.tint, uGrad:g.grad, uPol:g.pol, uMist:mist, uStar:g.star,
+      uGain:f.gain, uGam:f.gam, uLift:f.lift, uSh:f.sh, uHi:f.hi, uCon:f.con, uSat:f.sat, uBW: f.bw * s.str / 100, uBalance:f.base,
+      uGainE: 2 ** Math.max(-7, Math.min(7, evOf(s))), uHal:f.hal * s.hal / 100, uSoft:l.soft, uStreak:l.streak,
+      uVig: Math.min(1, l.vig + s.vig / 100), uFlash: c.flash ? .8 : 0, uFade:s.fade / 100, uStr:s.str / 100,
+      uGrain: Math.min(2.2, f.grain * s.grain / 100 * isoK), uGS:f.gs, uLeak:s.leak / 100, uSeed:c.seed || .37, uT:t % 1000, uDust:s.dust / 100,
+      uCine:cam.cine ? 1 : 0, uVhs:cam.vhs ? 1 : 0, uUserCon:s.con / 100, uUserSat:1 + s.sat / 100 }
+  };
+}
+
+/* ---------- วันที่มุมภาพ / ตัวหนังสือบนจอกล้องวิดีโอ ---------- */
+const SEG = { 0:'abcdef',1:'bc',2:'abged',3:'abgcd',4:'fgbc',5:'afgcd',6:'afgedc',7:'abc',8:'abcdefg',9:'abcdfg' };
+function digits(x, str, X, Y, h, color) {
+  const w = h * .52, t = h * .11; x.fillStyle = color; x.shadowColor = color; x.shadowBlur = h * .28;
+  for (const ch of str) {
+    if (ch === "'") { x.fillRect(X, Y, t, h * .3); X += w * .5; continue; }
+    if (ch === ' ') { X += w * .75; continue; }
+    const s = SEG[ch] || '', m = Y + h / 2, R = (a, b, c, d) => x.fillRect(a, b, c, d), g = t * .35;
+    if (s.includes('a')) R(X + t, Y, w - 2 * t, t); if (s.includes('g')) R(X + t, m - t / 2, w - 2 * t, t); if (s.includes('d')) R(X + t, Y + h - t, w - 2 * t, t);
+    if (s.includes('f')) R(X, Y + g, t, h / 2 - g * 2); if (s.includes('b')) R(X + w - t, Y + g, t, h / 2 - g * 2);
+    if (s.includes('e')) R(X, m + g, t, h / 2 - g * 2); if (s.includes('c')) R(X + w - t, m + g, t, h / 2 - g * 2);
+    X += w * 1.32;
+  }
+}
+const ovc = {};
+export function overlay(slot, s, W, H, when, rec) {
+  const cam = by(CAMERAS, s.cam); if (s.date === 'off' && !cam.vhs) return null;
+  const d = new Date(when), p = n => String(n).padStart(2, '0');
+  const st = s.date === 'off' ? '' : `'${s.date === '98' ? '98' : p(d.getFullYear() % 100)} ${d.getMonth() + 1} ${d.getDate()}`;
+  const osd = cam.vhs ? `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` : '';
+  const key = [slot, W, H, st, osd, rec].join('|'); const e = ovc[slot] || (ovc[slot] = { cv: document.createElement('canvas') });
+  if (e.key === key) return e; e.key = key;
+  const cv = e.cv; cv.width = W; cv.height = H; const x = cv.getContext('2d'), m = Math.min(W, H);
+  if (st) { const h = m * .042; let w = 0; for (const c of st) w += h * .52 * (c === "'" ? .5 : c === ' ' ? .75 : 1.32); digits(x, st, W - w - m * .06, H - h - m * .065, h, '#ff8a2b'); }
+  if (cam.vhs) {
+    const h = m * .055; x.font = `600 ${h}px "Anuphan", monospace`; x.fillStyle = '#fff'; x.shadowColor = '#000'; x.shadowBlur = h * .2; x.textBaseline = 'top';
+    x.fillText('SP', m * .07, m * .06); x.textAlign = 'right';
+    x.fillText(rec ? 'REC' : 'STBY', W - m * .07, m * .06); if (rec) { x.fillStyle = '#ff3b30'; x.beginPath(); x.arc(W - m * .07 - h * 2.6, m * .06 + h * .55, h * .28, 0, 7); x.fill(); x.fillStyle = '#fff'; }
+    x.textAlign = 'left'; x.textBaseline = 'bottom';
+    x.fillText(osd, m * .07, H - m * .06 - h * 1.15); x.fillText(`${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`, m * .07, H - m * .06);
+  }
+  return e;
+}
+
+/* ---------- ประกอบภาพคู่/สี่ และใส่ขอบ ---------- */
+const mk = (w, h) => { const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h); return c; };
+export function assemble(list) {
+  if (list.length === 1) return list[0];
+  const { width:w, height:h } = list[0], cols = 2, rows = Math.ceil(list.length / 2), g = Math.round(Math.max(w, h) * .014);
+  const c = mk(w * cols + g, h * rows + g * (rows - 1)), x = c.getContext('2d'); x.fillStyle = '#0b0a09'; x.fillRect(0, 0, c.width, c.height);
+  list.forEach((im, i) => x.drawImage(im, (i % 2) * (w + g), (i >> 1) * (h + g))); return c;
+}
+export function framed(im, kind, film, no) {
+  const w = im.width, h = im.height, m = Math.min(w, h); let c, x;
+  if (kind === 'white') { const b = m * .05; c = mk(w + b * 2, h + b * 2); x = c.getContext('2d'); x.fillStyle = '#fbfaf6'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, b, b); return c; }
+  if (kind === 'instant') {
+    const b = m * .065, bt = m * .26; c = mk(w + b * 2, h + b * 1.15 + bt); x = c.getContext('2d'); x.fillStyle = '#f5f3ec'; x.fillRect(0, 0, c.width, c.height);
+    const g = x.createLinearGradient(0, 0, c.width, c.height); g.addColorStop(0, '#ffffff80'); g.addColorStop(1, '#d9d3c240'); x.fillStyle = g; x.fillRect(0, 0, c.width, c.height);
+    x.drawImage(im, b, b * 1.15); x.strokeStyle = '#0003'; x.lineWidth = Math.max(1, m * .002); x.strokeRect(b, b * 1.15, w, h); return c; }
+  if (kind === 'slide') {
+    const b = Math.max(w, h) * .13; c = mk(w + b * 2, h + b * 2); x = c.getContext('2d'); x.fillStyle = '#e4e6e4'; x.fillRect(0, 0, c.width, c.height); x.strokeStyle = '#00000018'; x.lineWidth = b * .03; x.strokeRect(b * .22, b * .22, c.width - b * .44, c.height - b * .44);
+    x.save(); x.beginPath(); x.roundRect ? x.roundRect(b, b, w, h, m * .03) : x.rect(b, b, w, h); x.clip(); x.drawImage(im, b, b); x.restore();
+    x.fillStyle = '#b3261e'; x.font = `700 ${b * .27}px "Anuphan",sans-serif`; x.textBaseline = 'middle'; x.fillText('แสงรั่ว  ' + film.iso, b, b * .5);
+    x.fillStyle = '#333'; x.textAlign = 'right'; x.fillText(String(no), c.width - b, b * .5); return c; }
+  if (kind === 'mf') {
+    const b = m * .055; c = mk(w + b * 2, h + b * 2); x = c.getContext('2d'); x.fillStyle = '#0a0a0a'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, b, b);
+    x.strokeStyle = '#0a0a0a'; x.lineWidth = m * .006; x.beginPath(); for (let i = 0; i <= 60; i++) { const a = i / 60; x.lineTo(b + w * a, b + Math.sin(i * 5.1) * m * .0016); } x.stroke();
+    x.fillStyle = '#f0c987'; x.font = `600 ${b * .5}px "Anuphan",sans-serif`; x.textBaseline = 'middle'; x.fillText(`▸ ${no}      SAENGRUA ${film.iso}`, b * 1.6, c.height - b * .5); return c; }
+  if (kind === 'film') {
+    const port = h > w, W = port ? h : w, HH = port ? w : h, b = HH * .17; c = mk(port ? HH + b * 2 : W, port ? W : HH + b * 2); x = c.getContext('2d');
+    if (port) { x.translate(c.width, 0); x.rotate(Math.PI / 2); }
+    x.fillStyle = '#120d0a'; x.fillRect(0, 0, W, HH + b * 2);
+    const n = 8, st = W / n, hw = st * .42, hh = b * .42; x.fillStyle = '#f4efe6';
+    for (let i = 0; i < n; i++) for (const y of [b * .36, HH + b * 1.22]) { x.beginPath(); x.roundRect ? x.roundRect(st * i + (st - hw) / 2, y, hw, hh, hh * .22) : x.rect(st * i + (st - hw) / 2, y, hw, hh); x.fill(); }
+    x.fillStyle = '#f0a53a'; x.font = `600 ${b * .2}px "Anuphan",sans-serif`; x.textBaseline = 'middle'; x.fillText(`SAENGRUA ${film.iso}`, st * .3, b * .18); x.fillText(`▸ ${no}`, st * 4.3, b * .18); x.fillText(`▸ ${no}A`, st * 2.3, HH + b * 1.84);
+    if (port) { x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(im, b, 0); } else x.drawImage(im, 0, b); return c; }
+  return im;
+}
