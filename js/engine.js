@@ -265,29 +265,54 @@ export function assemble(list) {
   const c = mk(w * cols + g, h * rows + g * (rows - 1)), x = c.getContext('2d'); x.fillStyle = '#0b0a09'; x.fillRect(0, 0, c.width, c.height);
   list.forEach((im, i) => x.drawImage(im, (i % 2) * (w + g), (i >> 1) * (h + g))); return c;
 }
-export function framed(im, kind, film, no) {
-  const w = im.width, h = im.height, m = Math.min(w, h); let c, x;
-  if (kind === 'white') { const b = m * .05; c = mk(w + b * 2, h + b * 2); x = c.getContext('2d'); x.fillStyle = '#fbfaf6'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, b, b); return c; }
-  if (kind === 'instant') {
-    const b = m * .065, bt = m * .26; c = mk(w + b * 2, h + b * 1.15 + bt); x = c.getContext('2d'); x.fillStyle = '#f5f3ec'; x.fillRect(0, 0, c.width, c.height);
-    const g = x.createLinearGradient(0, 0, c.width, c.height); g.addColorStop(0, '#ffffff80'); g.addColorStop(1, '#d9d3c240'); x.fillStyle = g; x.fillRect(0, 0, c.width, c.height);
-    x.drawImage(im, b, b * 1.15); x.strokeStyle = '#0003'; x.lineWidth = Math.max(1, m * .002); x.strokeRect(b, b * 1.15, w, h); return c; }
+/* im = ภาพจริง หรือ {width,height,live:true} เพื่อวาดเฉพาะกรอบ (เจาะช่องไว้วางทับช่องมอง) ; ผลมี .hole = ตำแหน่งภาพ */
+export function framed(im, kind, film, no, cap = '') {
+  const w = im.width, h = im.height, m = Math.min(w, h), L = Math.max(w, h); let c, x;
+  const page = (W, H, col) => { c = mk(W, H); x = c.getContext('2d'); x.fillStyle = col; x.fillRect(0, 0, c.width, c.height); };
+  const put = (X, Y) => { im.live ? x.clearRect(X, Y, w, h) : x.drawImage(im, X, Y); c.hole = [X, Y, w, h]; };
+  const rr = (X, Y, W, H, r) => { x.beginPath(); x.roundRect ? x.roundRect(X, Y, W, H, r) : x.rect(X, Y, W, H); };
+  const font = (px, wt = 600) => x.font = `${wt} ${px}px Anuphan,sans-serif`;
+  const note = (cx, cy, size, max, col) => { if (!cap) return; x.save(); x.fillStyle = col; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = `${size}px Sriracha,Anuphan,cursive`; const k = Math.min(1, max / x.measureText(cap).width); x.font = `${size * k}px Sriracha,Anuphan,cursive`; x.translate(cx, cy); x.rotate(-.018); x.fillText(cap, 0, 0); x.restore(); };
+  if (kind === 'white') { const b = m * .05, bb = cap ? m * .14 : b; page(w + b * 2, h + b + bb, '#fbfaf6'); put(b, b); note(c.width / 2, h + b + bb * .5, m * .07, w * .9, '#2b2b2b'); return c; }
+  if (kind === 'instant' || kind === 'pastel') {
+    const b = m * .065, bt = m * .26; page(w + b * 2, h + b * 1.15 + bt, '#f5f3ec');
+    const g = x.createLinearGradient(0, 0, c.width, c.height);
+    if (kind === 'pastel') { g.addColorStop(0, '#ffd1dc'); g.addColorStop(.36, '#ffe9b8'); g.addColorStop(.68, '#c9efd9'); g.addColorStop(1, '#bfd9ff'); } else { g.addColorStop(0, '#ffffff80'); g.addColorStop(1, '#d9d3c240'); }
+    x.fillStyle = g; x.fillRect(0, 0, c.width, c.height); put(b, b * 1.15); x.strokeStyle = '#0003'; x.lineWidth = Math.max(1, m * .002); x.strokeRect(b, b * 1.15, w, h);
+    note(c.width / 2, h + b * 1.15 + bt * .5, m * .1, w * .92, kind === 'pastel' ? '#5a4a6a' : '#26344f'); return c; }
   if (kind === 'slide') {
-    const b = Math.max(w, h) * .13; c = mk(w + b * 2, h + b * 2); x = c.getContext('2d'); x.fillStyle = '#e4e6e4'; x.fillRect(0, 0, c.width, c.height); x.strokeStyle = '#00000018'; x.lineWidth = b * .03; x.strokeRect(b * .22, b * .22, c.width - b * .44, c.height - b * .44);
-    x.save(); x.beginPath(); x.roundRect ? x.roundRect(b, b, w, h, m * .03) : x.rect(b, b, w, h); x.clip(); x.drawImage(im, b, b); x.restore();
-    x.fillStyle = '#b3261e'; x.font = `700 ${b * .27}px "Anuphan",sans-serif`; x.textBaseline = 'middle'; x.fillText('แสงรั่ว  ' + film.iso, b, b * .5);
-    x.fillStyle = '#333'; x.textAlign = 'right'; x.fillText(String(no), c.width - b, b * .5); return c; }
+    const b = L * .13; page(w + b * 2, h + b * 2, '#e4e6e4'); x.strokeStyle = '#00000018'; x.lineWidth = b * .03; x.strokeRect(b * .22, b * .22, c.width - b * .44, c.height - b * .44);
+    x.save(); rr(b, b, w, h, m * .03); x.clip(); put(b, b); x.restore();
+    x.fillStyle = '#b3261e'; font(b * .27, 700); x.textBaseline = 'middle'; x.fillText('แสงรั่ว  ' + film.iso, b, b * .6); x.fillStyle = '#333'; x.textAlign = 'right'; x.fillText(String(no), c.width - b, b * .6); return c; }
   if (kind === 'mf') {
-    const b = m * .055; c = mk(w + b * 2, h + b * 2); x = c.getContext('2d'); x.fillStyle = '#0a0a0a'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, b, b);
+    const b = m * .055; page(w + b * 2, h + b * 2, '#0a0a0a'); put(b, b);
     x.strokeStyle = '#0a0a0a'; x.lineWidth = m * .006; x.beginPath(); for (let i = 0; i <= 60; i++) { const a = i / 60; x.lineTo(b + w * a, b + Math.sin(i * 5.1) * m * .0016); } x.stroke();
-    x.fillStyle = '#f0c987'; x.font = `600 ${b * .5}px "Anuphan",sans-serif`; x.textBaseline = 'middle'; x.fillText(`▸ ${no}      SAENGRUA ${film.iso}`, b * 1.6, c.height - b * .5); return c; }
-  if (kind === 'film') {
-    const port = h > w, W = port ? h : w, HH = port ? w : h, b = HH * .17; c = mk(port ? HH + b * 2 : W, port ? W : HH + b * 2); x = c.getContext('2d');
+    x.fillStyle = '#f0c987'; font(b * .5); x.textBaseline = 'middle'; x.fillText(`▸ ${no}      SAENGRUA ${film.iso}`, b * 1.6, c.height - b * .5); return c; }
+  if (kind === 'stamp') {
+    const o = m * .07, b = m * .075, W = w + (o + b) * 2, H = h + (o + b) * 2; page(W, H, '#d8d2c4'); x.fillStyle = '#fdfcf8'; x.shadowColor = '#0004'; x.shadowBlur = m * .02; x.shadowOffsetY = m * .006; x.fillRect(o, o, W - o * 2, H - o * 2); x.shadowColor = 'transparent';
+    x.fillStyle = '#d8d2c4'; const dots = (len, f) => { const n = Math.round(len / (m * .062)), st = len / n; for (let i = 0; i <= n; i++) { const [X, Y] = f(o + i * st); x.beginPath(); x.arc(X, Y, m * .019, 0, 7); x.fill(); } };
+    dots(W - o * 2, t => [t, o]); dots(W - o * 2, t => [t, H - o]); dots(H - o * 2, t => [o, t]); dots(H - o * 2, t => [W - o, t]); put(o + b, o + b);
+    const cx = o + b + w * .84, cy = o + b + h * .13, r = m * .15; x.strokeStyle = x.fillStyle = '#1c2340b8'; x.lineWidth = m * .006; for (const q of [1, .68]) { x.beginPath(); x.arc(cx, cy, r * q, 0, 7); x.stroke(); }
+    for (let i = 0; i < 4; i++) { x.beginPath(); for (let t = 0; t <= 24; t++) x.lineTo(cx - r - t * m * .012, cy - r * .55 + i * r * .37 + Math.sin(t * .8) * m * .007); x.stroke(); }
+    x.textAlign = 'center'; x.textBaseline = 'middle'; font(r * .34, 700); x.fillText('แสงรั่ว', cx, cy - r * .16); x.fillText('№ ' + no, cx, cy + r * .24); return c; }
+  if (kind === 'album') {
+    const p = m * .035, o = m * .11, bt = cap ? m * .1 : 0; page(w + (p + o) * 2, h + (p + o) * 2 + bt, '#2b2723'); let s = 11; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
+    for (let i = 0; i < 1400; i++) { x.fillStyle = rnd() < .5 ? '#ffffff0c' : '#00000024'; x.fillRect(rnd() * c.width, rnd() * c.height, m * .012 * rnd() + 1, m * .002 + 1); }
+    x.fillStyle = '#f3ecdc'; x.shadowColor = '#0009'; x.shadowBlur = m * .025; x.shadowOffsetY = m * .008; x.fillRect(o, o, w + p * 2, h + p * 2); x.shadowColor = 'transparent'; put(o + p, o + p);
+    const e = m * .012, k = m * .13, X0 = o - e, Y0 = o - e, X1 = o + w + p * 2 + e, Y1 = o + h + p * 2 + e; x.fillStyle = '#c9a56a'; x.strokeStyle = '#00000040'; x.lineWidth = m * .003;
+    for (const [X, Y, a, b] of [[X0, Y0, 1, 1], [X1, Y0, -1, 1], [X0, Y1, 1, -1], [X1, Y1, -1, -1]]) { x.beginPath(); x.moveTo(X, Y); x.lineTo(X + k * a, Y); x.lineTo(X, Y + k * b); x.closePath(); x.fill(); x.stroke(); }
+    note(c.width / 2, h + p * 2 + o + (o + bt) * .52, m * .08, w * .92, '#f3ecdc'); return c; }
+  if (kind === 'film' || kind === 'contact') {
+    const port = h > w, W = port ? h : w, HH = port ? w : h, b = HH * .17; page(port ? HH + b * 2 : W, port ? W : HH + b * 2, '#120d0a'); x.save();
     if (port) { x.translate(c.width, 0); x.rotate(Math.PI / 2); }
-    x.fillStyle = '#120d0a'; x.fillRect(0, 0, W, HH + b * 2);
-    const n = 8, st = W / n, hw = st * .42, hh = b * .42; x.fillStyle = '#f4efe6';
-    for (let i = 0; i < n; i++) for (const y of [b * .36, HH + b * 1.22]) { x.beginPath(); x.roundRect ? x.roundRect(st * i + (st - hw) / 2, y, hw, hh, hh * .22) : x.rect(st * i + (st - hw) / 2, y, hw, hh); x.fill(); }
-    x.fillStyle = '#f0a53a'; x.font = `600 ${b * .2}px "Anuphan",sans-serif`; x.textBaseline = 'middle'; x.fillText(`SAENGRUA ${film.iso}`, st * .3, b * .18); x.fillText(`▸ ${no}`, st * 4.3, b * .18); x.fillText(`▸ ${no}A`, st * 2.3, HH + b * 1.84);
-    if (port) { x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(im, b, 0); } else x.drawImage(im, 0, b); return c; }
+    const n = 8, st = W / n, hw = st * .42, hh = b * .42, ct = kind === 'contact'; x.fillStyle = '#f4efe6';
+    for (let i = 0; i < n; i++) for (const y of [b * .36, HH + b * 1.22]) { rr(st * i + (st - hw) / 2, y, hw, hh, hh * .22); x.fill(); }
+    x.fillStyle = ct ? '#f4efe6' : '#f0a53a'; font(b * .2); x.textBaseline = 'middle'; x.fillText(`SAENGRUA ${film.iso}`, st * .3, b * .18); x.fillText(`▸ ${no}`, st * 4.3, b * .18); x.fillText(`▸ ${no}A`, st * 2.3, HH + b * 1.84); x.restore();
+    port ? put(b, 0) : put(0, b);
+    if (ct) { /* ดินสอไขสีแดงวงเลือกรูป */
+      const [X, Y] = c.hole; x.strokeStyle = '#e5281ee0'; x.lineCap = x.lineJoin = 'round';
+      for (const [q, wd] of [[0, .017], [1, .009]]) { x.lineWidth = m * wd; x.beginPath(); for (let i = 0; i <= 64; i++) { const a = i / 60 * 6.283 - 2.2, z = 4.2, C = Math.cos(a), S = Math.sin(a), g = (Math.abs(C) ** z + Math.abs(S) ** z) ** (-1 / z), j = 1 + Math.sin(i * .9 + q * 2) * .008 - q * .018; x.lineTo(X + w / 2 + C * g * j * w * .47, Y + h / 2 + S * g * j * h * .47); } x.stroke(); }
+      x.lineWidth = m * .02; x.beginPath(); x.moveTo(X + w - m * .25, Y + h - m * .16); x.lineTo(X + w - m * .19, Y + h - m * .1); x.lineTo(X + w - m * .08, Y + h - m * .25); x.stroke(); }
+    return c; }
   return im;
 }

@@ -9,11 +9,12 @@ const root = document.documentElement;
 /* ---------- ค่าที่ตั้งไว้ ---------- */
 const TWEAK = { ev:0, con:0, sat:0, fade:0, str:100, grain:100, leak:0, vig:0, hal:100, dust:0 };
 const MANUAL = { iso:200, sh:1/60, f:5.6, wb:5500, tint:0 };
-const kitOf = c => ({ cam:c.id, orient:'auto', ...c.kit });
-const DEF = { ...kitOf(CAMERAS[0]), ...TWEAK, ...MANUAL, leak:0, dust:0, man:false, zoom:1, pan:[0,0], focus:[.5,.5], mirror:false, double:false };
+const kitOf = (c, keep = 'instant') => { const on = c.kit.frame !== 'none'; return { cam:c.id, orient:'auto', ...c.kit, frame: on ? c.kit.frame : keep, fon:on }; };
+const frameOf = s => s.fon === false ? 'none' : s.frame; /* fon = สวิตช์กรอบ, frame = แบบที่เลือกไว้ */
+const DEF = { ...kitOf(CAMERAS[0]), ...TWEAK, ...MANUAL, leak:0, dust:0, man:false, zoom:1, pan:[0,0], focus:[.5,.5], mirror:false, double:false, cap:'' };
 const PREF = { facing:'environment', timer:0, grid:false, sound:true, mic:true, selfie:true, hi:false, hd:false, keepRaw:true, device:'', no:0, mode:'photo' };
 const load = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem('saengrua.' + k) || '{}') }; } catch { return { ...d }; } };
-let live = load('set', DEF), pref = load('pref', PREF), S = live; live.zoom = 1; live.pan = [0,0]; live.focus = [.5,.5];
+let live = load('set', DEF), pref = load('pref', PREF), S = live; if (live.frame === 'none') Object.assign(live, { frame:'instant', fon:false }); live.zoom = 1; live.pan = [0,0]; live.focus = [.5,.5];
 let saveT; const persist = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem('saengrua.set', JSON.stringify(live)); localStorage.setItem('saengrua.pref', JSON.stringify(pref)); } catch {} }, 250); };
 
 const vid = $('vid'), view = $('view'), glass = $('glass'), finder = $('finder');
@@ -59,7 +60,14 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { if 
 /* ---------- วาดภาพสดในช่องมอง ---------- */
 const source = () => { if (room) { const it = room.items[room.i], e = it.vid || it.pv; return e && { el:e, w: e.videoWidth || e.width, h: e.videoHeight || e.height }; } return vid.videoWidth && vid.readyState >= 2 ? { el:vid, w:vid.videoWidth, h:vid.videoHeight } : null; };
 let last = 0, slow = 0, cap = 1280, boxKey = '', t0 = performance.now(), lastRoom = '';
-function fit(a) { const W = finder.clientWidth - 6, HH = finder.clientHeight - 6, k = [a.toFixed(4), W, HH].join(); if (k === boxKey) return; boxKey = k; let w = W, h = W / a; if (h > HH) { h = HH; w = HH * a; } glass.style.width = Math.floor(w) + 'px'; glass.style.height = Math.floor(h) + 'px'; marks(); }
+const liveFrame = () => video() ? 'none' : frameOf(S);
+function fit(a) {
+  const W = finder.clientWidth - 6, HH = finder.clientHeight - 6, fk = liveFrame(), no = room ? pref.no + 1 + room.i : pref.no + 1, k = [a.toFixed(4), W, HH, fk, S.film, S.cap, no].join('|'); if (k === boxKey) return; boxKey = k;
+  const v = $('frcv'), on = fk !== 'none'; let r = a, f; v.hidden = !on; $('rig').classList.toggle('framed', on);
+  if (on) { const lg = Math.min(1100, Math.max(W, HH) * Math.min(2, devicePixelRatio || 1)); f = framed({ width: a >= 1 ? lg : lg * a, height: a >= 1 ? lg / a : lg, live:true }, fk, by(FILMS, S.film), no, S.cap); r = f.width / f.height; }
+  let w = W, h = W / r; if (h > HH) { h = HH; w = HH * r; } const g = $('rig').style; g.width = Math.floor(w) + 'px'; g.height = Math.floor(h) + 'px';
+  if (on) { v.width = f.width; v.height = f.height; v.getContext('2d').drawImage(f, 0, 0); const [x, y, q, z] = f.hole; glass.style.inset = `${y / f.height * 100}% ${(1 - (x + q) / f.width) * 100}% ${(1 - (y + z) / f.height) * 100}% ${x / f.width * 100}%`; } else glass.style.inset = '0';
+  marks(); }
 function sizeFor(a) {
   let lg; if (rec) return [rec.W, rec.H];
   lg = Math.min(cap, Math.max(glass.clientWidth, glass.clientHeight) * Math.min(3, devicePixelRatio || 1)); if (lg < 64) lg = 64;
@@ -102,13 +110,13 @@ function print(raws, s, o) {
     const [w, h] = dim(r), cr = crop(s, w, h), lg = clamp(Math.max(cr.w, cr.h), 1600, raws.length > 1 ? 1600 : 3200), W = Math.round(cr.a >= 1 ? lg : lg * cr.a), H = Math.round(cr.a >= 1 ? lg / cr.a : lg);
     lab.render(r, look(s, w, h, { t:o.no % 97 + i * .37 + .1, seed:(o.seed + i * .31) % 1, flash:o.flash }), W, H, { overlay: overlay('lab', s, W, H, o.t, false) });
     const c = mkc(W, H); c.getContext('2d').drawImage(lab.cv, 0, 0); return c; });
-  return framed(assemble(cells), s.frame, by(FILMS, s.film), o.no);
+  return framed(assemble(cells), frameOf(s), by(FILMS, s.film), o.no, s.cap);
 }
 let queue = Promise.resolve(), waiting = 0;
 function develop(raws, s, o) {
   waiting++; s = structuredClone(s);
   const job = queue.then(async () => {
-    await wait(30); const im = print(raws, s, o), blob = await blobOf(im);
+    await wait(30); if (s.cap) await Promise.race([document.fonts.load('40px Sriracha', s.cap), wait(2500)]).catch(() => {}); const im = print(raws, s, o), blob = await blobOf(im);
     const it = { id: o.t + '-' + Math.random().toString(36).slice(2, 7), t:o.t, type:'photo', mime:'image/jpeg', blob, thumb:thumb(im), w:im.width, h:im.height, set:s, no:o.no, seed:o.seed, flash:!!o.flash };
     const rb = pref.keepRaw ? await Promise.all(raws.map(r => blobOf(r, .9))) : null;
     try { await store.put(it, rb); } catch (e) { console.error(e); it.unsaved = true; toast('พื้นที่ในเครื่องเต็ม รูปนี้จะบันทึกออกไปแทน', 4000); store.download(it.blob, store.nameOf(it)); }
@@ -192,14 +200,14 @@ async function importFiles(files) {
     else { const pv = await decode(f, 1400); items.push({ file:f, pv, th:thumb(pv), t:Date.now() }); }
   } catch (e) { console.error(e); bad++; }
   $('toast').hidden = true; if (bad) toast(`เปิดไม่ได้ ${bad} ไฟล์ (อาจเป็นชนิดที่เบราว์เซอร์นี้ไม่รองรับ)`, 3500);
-  if (items.length) enterRoom(items, { ...structuredClone(live), man:false, ratio:'full', orient:'auto', frame:'none', date:'off', mirror:false });
+  if (items.length) enterRoom(items, { ...structuredClone(live), man:false, ratio:'full', orient:'auto', date:'off', mirror:false });
 }
 function enterRoom(items, set) { closeAll(); if (rec) stopRec(); room = { items, i:0 }; S = Object.assign(structuredClone(set), { double:false }); if (!set.redo) { S.zoom = 1; S.pan = [0,0]; S.focus = [.5,.5]; } delete S.redo; freeze = false; lastRoom = ''; pending = []; panel = panel === 'm' ? '' : panel; items[0].vid?.play().catch(() => {}); showMsg(); drawAll(); }
 function leaveRoom() { room?.items.forEach(i => { if (i.vid) { i.vid.pause(); URL.revokeObjectURL(i.vid.src); i.vid.remove(); } }); room = null; S = live; drawAll(); showMsg(); if (!track) startCam(); }
 function pickRoom(i) { room.items[room.i].vid?.pause(); room.i = i; room.items[i].vid?.play().catch(() => {}); lastRoom = ''; drawStrip(); lcd(); }
 async function redo(it) {
   const rb = await store.raws(it.id); if (!rb) return toast('รูปนี้ไม่ได้เก็บต้นฉบับไว้ จึงล้างใหม่ไม่ได้'); const pv = await decode(rb[0], 1400);
-  seed = it.seed; enterRoom([{ raws:rb, pv, th:it.thumb, t:it.t, flash:it.flash }], { ...DEF, ...it.set, redo:1 });
+  seed = it.seed; enterRoom([{ raws:rb, pv, th:it.thumb, t:it.t, flash:it.flash }], { ...DEF, fon: it.set.frame !== 'none', ...it.set, frame: it.set.frame === 'none' ? 'instant' : it.set.frame, redo:1 });
 }
 async function filmVideo(it, i, n) {
   const v = it.vid; v.loop = false; v.pause(); v.currentTime = 0; await new Promise(r => { v.onseeked = r; setTimeout(r, 1500); });
@@ -258,7 +266,7 @@ const btn = (id, cls, ic, label, extra = '', attr = '') => `<button id="${id}" c
 function skin() { const k = cam().skin; const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), lum = rgb(k.body).reduce((a, x, i) => a + x * [.3, .59, .11][i], 0); root.style.setProperty('--body', k.body); root.style.setProperty('--ink', k.ink); root.style.setProperty('--i', rgb(k.ink).join(' ')); root.style.setProperty('--acc', k.acc); root.dataset.t = lum > 128 ? 'light' : 'dark'; document.querySelector('meta[name=theme-color]').content = k.body; $('b-name').textContent = cam().n; }
 function drawTop() {
   $('pl-left').innerHTML = (room ? '' : btn('b-flash', 'pb', S.flash ? 'flash' : 'noflash', S.flash ? 'แฟลชเปิดอยู่' : 'แฟลชปิดอยู่') + btn('b-timer', 'pb', 'timer', 'ตั้งเวลาถ่าย', pref.timer ? `<i>${pref.timer}</i>` : ''));
-  $('pl-right').innerHTML = btn('b-ratio', 'pb', 'frame', 'สัดส่วนและกรอบภาพ') + btn('b-set', 'pb', 'gear', 'ตั้งค่า');
+  $('pl-right').innerHTML = btn('b-ratio', 'pb', 'frame', 'สัดส่วนและวันที่') + btn('b-set', 'pb', 'gear', 'ตั้งค่า');
   if (!room) { $('b-flash').onclick = () => { S.flash = S.flash ? 0 : 1; persist(); drawTop(); toast(S.flash ? (caps.torch ? 'เปิดแฟลช ใช้ไฟหลังเครื่อง' : pref.facing === 'user' ? 'เปิดแฟลช ใช้แสงจากหน้าจอ' : 'เปิดแฟลชจำลอง') : 'ปิดแฟลช'); }; $('b-timer').onclick = () => { pref.timer = { 0:3, 3:10, 10:0 }[pref.timer]; persist(); drawTop(); toast(pref.timer ? `ตั้งเวลา ${pref.timer} วินาที` : 'ปิดตั้งเวลา'); }; }
   $('b-ratio').onclick = () => openSheet('ratio'); $('b-set').onclick = () => openSheet('set');
 }
@@ -279,7 +287,7 @@ function drawDial() {
 const gel = g => `<span class="gel" style="background-image:${g.g.includes('gradient') ? g.g : `linear-gradient(${g.g},${g.g})`}"></span>`;
 function drawKit() {
   const f = by(FILMS, S.film), l = by(LENSES, S.lens), g = by(FILTERS, S.filter), c = cam();
-  $('kit').innerHTML = [['cam','กล้อง',cameraArt(c),c.s],['film','ฟิล์ม',`<span class="can" style="background:${f.c[0]};color:${f.c[1]}">${f.iso}</span>`,f.s],['lens','เลนส์',lensArt(l),l.s],['filter','ฟิลเตอร์',gel(g),g.id === 'none' ? 'ฟิลเตอร์' : g.n]].map(([k, t, im, n]) => `<button data-k="${k}" aria-label="เลือก${t} ตอนนี้ ${n}" aria-expanded="${sheet === k}"><span class="im">${im}</span><span>${n}</span></button>`).join('');
+  $('kit').innerHTML = [['cam','กล้อง',cameraArt(c),c.s],['film','ฟิล์ม',`<span class="can" style="background:${f.c[0]};color:${f.c[1]}">${f.iso}</span>`,f.s],['lens','เลนส์',lensArt(l),l.s],['filter','ฟิลเตอร์',gel(g),g.id === 'none' ? 'ฟิลเตอร์' : g.n],['frame','กรอบ',`<span class="${S.fon === false ? 'foff' : 'fon'}">${icon('polaroid')}</span>`,S.fon === false ? 'กรอบ' : FRAMES.find(x => x[0] === S.frame)?.[1]]].map(([k, t, im, n]) => `<button data-k="${k}" aria-label="เลือก${t} ตอนนี้ ${n}" aria-expanded="${sheet === k}"><span class="im">${im}</span><span>${n}</span></button>`).join('');
   $('kit').querySelectorAll('button').forEach(b => b.onclick = () => openSheet(b.dataset.k));
 }
 function drawFire() {
@@ -334,7 +342,7 @@ function closeSheet() { sheet = ''; thumbs++; $('sheet').hidden = true; $('sheet
 function openSheet(k) { if (busy && room) return; if (sheet === k) return closeSheet(); sheet = k; thumbs++; drawSheet(); drawKit(); }
 const head = t => `<header><h2>${t}</h2><button class="x" aria-label="ปิด">${icon('x')}</button></header>`;
 function drawSheet() {
-  const el = $('sheet'), R = { film:filmSheet, cam:camSheet, lens:lensSheet, filter:filterSheet, ratio:ratioSheet, set:setSheet }; el.hidden = false; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; R[sheet](el); el.querySelector('.x').onclick = closeSheet;
+  const el = $('sheet'), R = { film:filmSheet, cam:camSheet, lens:lensSheet, filter:filterSheet, frame:frameSheet, ratio:ratioSheet, set:setSheet }; el.hidden = false; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; R[sheet](el); el.querySelector('.x').onclick = closeSheet;
   el.querySelector('.row [aria-pressed=true]')?.scrollIntoView({ inline:'center', block:'nearest' });
 }
 function cards(el, on) { el.querySelectorAll('.card').forEach(b => b.onclick = () => { el.querySelectorAll('.card').forEach(x => x.setAttribute('aria-pressed', x === b)); click('on'); on(b.dataset.id); persist(); drawKit(); lcd(); }); }
@@ -349,15 +357,28 @@ async function previews(el, key) { /* ตัวอย่างจากภาพ
 }
 function camSheet(el) {
   el.innerHTML = head('เลือกกล้อง') + `<div class="row">${CAMERAS.map(c => `<button class="card cam" data-id="${c.id}" aria-pressed="${c.id === S.cam}"><span class="ar">${cameraArt(c)}</span><span class="tx"><b>${c.n}</b><small>${c.d}</small></span></button>`).join('')}</div>`;
-  cards(el, id => { const c = by(CAMERAS, id); Object.assign(S, kitOf(c)); pending = []; if (!room) { pref.mode = c.video ? 'video' : 'photo'; if (c.multi) S.double = false; } drawAll(); });
+  cards(el, id => { const c = by(CAMERAS, id); Object.assign(S, kitOf(c, S.frame)); pending = []; if (!room) { pref.mode = c.video ? 'video' : 'photo'; if (c.multi) S.double = false; } drawAll(); });
 }
 function lensSheet(el) { el.innerHTML = head('เลือกเลนส์') + `<div class="row">${LENSES.map(l => `<button class="card len" data-id="${l.id}" aria-pressed="${l.id === S.lens}"><span class="ar">${lensArt(l)}</span><span class="tx"><b>${l.n}</b><small>${l.d}</small></span></button>`).join('')}</div>`; cards(el, id => S.lens = id); }
 function filterSheet(el) { el.innerHTML = head('เลือกฟิลเตอร์หน้าเลนส์') + `<div class="row">${FILTERS.map(g => `<button class="card gl" data-id="${g.id}" aria-pressed="${g.id === S.filter}"><span class="ar">${gel(g)}</span><span class="tx"><b>${g.n}</b><small>${g.d}</small></span></button>`).join('')}</div>`; cards(el, id => S.filter = id); }
+function frameSheet(el) {
+  const on = () => S.fon !== false, sync = () => { el.querySelector('#f-on').checked = on(); el.querySelectorAll('.card').forEach(b => b.setAttribute('aria-pressed', on() && b.dataset.id === S.frame)); el.querySelector('#f-cap').hidden = !(on() && FRAMES.find(x => x[0] === S.frame)?.[2]); persist(); boxKey = ''; drawKit(); };
+  el.innerHTML = head('กรอบภาพ') + `<div class="set"><label><span>ใส่กรอบ<small>${video() ? 'กรอบใช้กับรูปเท่านั้น วิดีโอจะไม่มีกรอบ' : 'เห็นกรอบในช่องมองก่อนถ่าย'}</small></span><input type="checkbox" id="f-on"></label></div><div class="row">${FRAMES.map(([k, n]) => `<button class="card frm" data-id="${k}"><span class="ar"></span><span class="tx"><b>${n}</b></span></button>`).join('')}</div><div class="capt" id="f-cap"><input type="text" maxlength="40" placeholder="เขียนข้อความบนกรอบ" aria-label="ข้อความบนกรอบ" enterkeyhint="done"></div>`;
+  el.querySelector('#f-on').onchange = e => { S.fon = e.target.checked; click('on'); sync(); };
+  el.querySelectorAll('.card').forEach(b => b.onclick = () => { S.frame = b.dataset.id; S.fon = true; click('on'); sync(); });
+  const i = el.querySelector('#f-cap input'); i.value = S.cap || ''; i.oninput = () => { S.cap = i.value; persist(); document.fonts.load('40px Sriracha', S.cap || 'ก').then(() => boxKey = '').catch(() => {}); }; i.onkeydown = e => { if (e.key === 'Enter') i.blur(); };
+  sync(); framePreviews(el);
+}
+async function framePreviews(el) {
+  const s = source(), my = ++thumbs; if (!s || !lab) return; await queue; if (my !== thumbs) return; const a = crop(S, s.w, s.h).a, W = Math.round(a >= 1 ? 360 : 360 * a), H = Math.round(a >= 1 ? 360 / a : 360), im = mkc(W, H);
+  try { lab.render(s.el, look(S, s.w, s.h, { seed, t:1 }), W, H); im.getContext('2d').drawImage(lab.cv, 0, 0); } catch { return; }
+  for (const b of el.querySelectorAll('.card')) { const c = framed(im, b.dataset.id, by(FILMS, S.film), pref.no + 1); b.querySelector('.ar').style.backgroundImage = `url(${c.toDataURL('image/jpeg', .85)})`; }
+}
 function choice(el, name, list, cur, on) { const d = el.querySelector(`[data-n=${name}]`); d.innerHTML = list.map(([k, n]) => `<button data-v="${k}" aria-pressed="${k === cur}">${n}</button>`).join(''); d.querySelectorAll('button').forEach(b => b.onclick = () => { d.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); on(b.dataset.v); persist(); boxKey = ''; lcd(); }); }
 function ratioSheet(el) {
-  el.innerHTML = head('สัดส่วนและกรอบภาพ') + ['ratio:สัดส่วน','orient:แนวภาพ','frame:กรอบ (เฉพาะรูป)','date:วันที่มุมภาพ'].map(x => { const [k, n] = x.split(':'); return `<div class="lab">${n}</div><div class="pick" data-n="${k}"></div>`; }).join('');
+  el.innerHTML = head('สัดส่วนและวันที่') + ['ratio:สัดส่วน','orient:แนวภาพ','date:วันที่มุมภาพ'].map(x => { const [k, n] = x.split(':'); return `<div class="lab">${n}</div><div class="pick" data-n="${k}"></div>`; }).join('');
   choice(el, 'ratio', [['3:2','3:2'],['4:3','4:3'],['1:1','1:1'],['16:9','16:9'],['65:24','65:24'],['full','เต็มภาพ']], S.ratio, v => S.ratio = v); choice(el, 'orient', [['auto','ตามเครื่อง'],['p','ตั้ง'],['l','นอน']], S.orient, v => S.orient = v);
-  choice(el, 'frame', FRAMES, S.frame, v => S.frame = v); choice(el, 'date', [['off','ไม่ใส่'],['now','วันนี้'],['98',"ย้อนเป็นปี '98"]], S.date, v => S.date = v);
+  choice(el, 'date', [['off','ไม่ใส่'],['now','วันนี้'],['98',"ย้อนเป็นปี '98"]], S.date, v => S.date = v);
 }
 async function setSheet(el) {
   const T = (k, n, d) => `<label><span>${n}<small>${d}</small></span><input type="checkbox" data-k="${k}" ${pref[k] ? 'checked' : ''}></label>`;
@@ -407,6 +428,6 @@ $('pick').onchange = async e => { const f = [...e.target.files]; e.target.value 
 $('cover').innerHTML = `<div class="lk" aria-hidden="true"></div><div class="ct"><h1>แสงรั่ว</h1><p>กล้องฟิล์มในมือถือ<br>กล้อง ${CAMERAS.length} รุ่น ฟิล์ม ${FILMS.length} แบบ เลนส์ ${LENSES.length} ตัว</p><button id="cap">เปิดกล้อง</button><small>รูปเก็บอยู่ในเครื่องของคุณ ไม่ถูกส่งไปที่ไหน</small></div>`;
 $('cap').onclick = async () => { opened = true; click('on'); $('cover').classList.add('off'); setTimeout(() => $('cover').hidden = true, 500); navigator.storage?.persist?.().catch(() => {}); await startCam(); };
 drawAll(); requestAnimationFrame(tick); addEventListener('resize', () => { boxKey = ''; requestAnimationFrame(() => ruler()); });
-document.fonts?.ready.then(() => ruler());
+document.fonts?.ready.then(() => { boxKey = ''; ruler(); });
 store.all().then(a => latest(a[0])).catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

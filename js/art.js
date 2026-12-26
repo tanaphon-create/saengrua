@@ -8,7 +8,8 @@ const P = {
   x:'<path d="M6 6l12 12M18 6 6 18"/>', back:'<path d="M15 5l-7 7 7 7"/>', next:'<path d="M9 5l7 7-7 7"/>', check:'<path d="M5 12.5 10 17.5 19.5 7"/>',
   save:'<path d="M12 4v11M7.5 11 12 15.5 16.5 11M4 20h16"/>', share:'<path d="M12 15V4M8 7.5 12 3.5l4 4M6 11H5v9h14v-9h-1"/>', trash:'<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
   edit:'<path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/>', pause:'<path d="M9 6v12M15 6v12"/>', play:'<path d="M8 5l11 7-11 7z"/>', zip:'<path d="M5 8h14v12H5zM4 4h16v4H4zM10 12h4"/>',
-  reset:'<path d="M5 12a7 7 0 1 0 2.5-5.4L5 9M5 4v5h5"/>', roll:'<path d="M4 6h9v13H4zM6.500 6V4h4v2M13 9h7v10h-7M16 12h1M16 16h1"/>',
+  reset:'<path d="M5 12a7 7 0 1 0 2.5-5.4L5 9M5 4v5h5"/>',  polaroid:'<rect x="4.5" y="3" width="15" height="18" rx="1.5"/><path d="M7.500 6h9v9h-9z"/>',
+  roll:'<path d="M4 6h9v13H4zM6.500 6V4h4v2M13 9h7v10h-7M16 12h1M16 16h1"/>',
 };
 export const icon = (n) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
 
