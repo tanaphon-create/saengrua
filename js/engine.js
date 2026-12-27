@@ -195,7 +195,7 @@ export class Engine {
 export const SHUTTERS = [4,2,1,1/2,1/4,1/8,1/15,1/30,1/60,1/125,1/250,1/500,1/1000];
 export const evOf = s => s.man ? Math.log2(s.sh * 60) + Math.log2(s.iso / 200) - 2 * Math.log2(s.f / 5.6) + s.ev : s.ev;
 export function aspect(s, sw, sh) {
-  const r = RATIOS[s.ratio]; if (!r) return sw / sh;
+  if (s.ratio === 'screen' && s.sr) return s.sr; const r = RATIOS[s.ratio]; if (!r) return sw / sh;
   const land = s.orient === 'l' || (s.orient !== 'p' && sw > sh); return land ? r : 1 / r;
 }
 export function crop(s, sw, sh) {

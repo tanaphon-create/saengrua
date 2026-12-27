@@ -14,7 +14,7 @@ const frameOf = s => s.fon === false ? 'none' : s.frame; /* fon = สวิต�
 const DEF = { ...kitOf(CAMERAS[0]), ...TWEAK, ...MANUAL, leak:0, dust:0, man:false, zoom:1, pan:[0,0], focus:[.5,.5], mirror:false, double:false, cap:'' };
 const PREF = { facing:'environment', timer:0, grid:false, sound:true, mic:true, selfie:true, hi:false, hd:false, keepRaw:true, device:'', no:0, mode:'photo' };
 const load = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem('saengrua.' + k) || '{}') }; } catch { return { ...d }; } };
-let live = load('set', DEF), pref = load('pref', PREF), S = live; if (live.frame === 'none') Object.assign(live, { frame:'instant', fon:false }); live.zoom = 1; live.pan = [0,0]; live.focus = [.5,.5];
+let live = load('set', DEF), pref = load('pref', PREF), S = live; if (live.frame === 'none') Object.assign(live, { frame:'instant', fon:false }); if (live.ratio === 'screen') live.ratio = live.rr || '3:2'; live.zoom = 1; live.pan = [0,0]; live.focus = [.5,.5];
 let saveT; const persist = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem('saengrua.set', JSON.stringify(live)); localStorage.setItem('saengrua.pref', JSON.stringify(pref)); } catch {} }, 250); };
 
 const vid = $('vid'), view = $('view'), glass = $('glass'), finder = $('finder');
@@ -60,9 +60,22 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { if 
 /* ---------- วาดภาพสดในช่องมอง ---------- */
 const source = () => { if (room) { const it = room.items[room.i], e = it.vid || it.pv; return e && { el:e, w: e.videoWidth || e.width, h: e.videoHeight || e.height }; } return vid.videoWidth && vid.readyState >= 2 ? { el:vid, w:vid.videoWidth, h:vid.videoHeight } : null; };
 let last = 0, slow = 0, cap = 1280, boxKey = '', t0 = performance.now(), lastRoom = '';
+/* เต็มจอ: ภาพเต็มหน้าจอและถ่ายได้ตามที่เห็น; ถ้าใส่กรอบหรือกล้องหลายช็อต จะคงสัดส่วนเดิม */
+let wide = false;
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+function fillScreen() { if (wide && !rec && S.ratio === 'screen') { S.sr = innerWidth / innerHeight; boxKey = ''; } }
+function setWide(on) {
+  if (on === wide) return; if (rec) return toast('หยุดอัดก่อน จึงเปลี่ยนเต็มจอได้');
+  wide = on; $('cam').classList.toggle('wide', on); if (sheet) closeSheet();
+  if (on) { if (liveFrame() === 'none' && !cam().multi) { live.rr = live.ratio; live.ratio = 'screen'; fillScreen(); } const d = document.documentElement, f = d.requestFullscreen || d.webkitRequestFullscreen; try { Promise.resolve(f?.call(d, { navigationUI:'hide' })).catch(() => {}); } catch {} }
+  else { if (live.ratio === 'screen') live.ratio = live.rr || '3:2'; if (fsEl()) try { Promise.resolve((document.exitFullscreen || document.webkitExitFullscreen).call(document)).catch(() => {}); } catch {} }
+  fullBtn(); persist(); boxKey = '';
+}
+function fullBtn() { const b = $('b-full'), t = wide ? 'ออกจากเต็มจอ' : 'เต็มจอ'; b.innerHTML = `<span>${icon(wide ? 'unfull' : 'full')}</span>`; b.setAttribute('aria-label', t); b.title = t; b.hidden = !!room; b.onclick = () => setWide(!wide); }
+for (const e of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(e, () => { if (!fsEl() && wide && !rec) setWide(false); });
 const liveFrame = () => video() ? 'none' : frameOf(S);
 function fit(a) {
-  const W = finder.clientWidth - 6, HH = finder.clientHeight - 6, fk = liveFrame(), no = room ? pref.no + 1 + room.i : pref.no + 1, k = [a.toFixed(4), W, HH, fk, S.film, S.cap, no].join('|'); if (k === boxKey) return; boxKey = k;
+  const pad = wide ? 0 : 6, W = finder.clientWidth - pad, HH = finder.clientHeight - pad, fk = liveFrame(), no = room ? pref.no + 1 + room.i : pref.no + 1, k = [a.toFixed(4), W, HH, fk, S.film, S.cap, no].join('|'); if (k === boxKey) return; boxKey = k;
   const v = $('frcv'), on = fk !== 'none'; let r = a, f; v.hidden = !on; $('rig').classList.toggle('framed', on);
   if (on) { const lg = Math.min(1100, Math.max(W, HH) * Math.min(2, devicePixelRatio || 1)); f = framed({ width: a >= 1 ? lg : lg * a, height: a >= 1 ? lg / a : lg, live:true }, fk, by(FILMS, S.film), no, S.cap); r = f.width / f.height; }
   let w = W, h = W / r; if (h > HH) { h = HH; w = HH * r; } const g = $('rig').style; g.width = Math.floor(w) + 'px'; g.height = Math.floor(h) + 'px';
@@ -202,7 +215,7 @@ async function importFiles(files) {
   $('toast').hidden = true; if (bad) toast(`เปิดไม่ได้ ${bad} ไฟล์ (อาจเป็นชนิดที่เบราว์เซอร์นี้ไม่รองรับ)`, 3500);
   if (items.length) enterRoom(items, { ...structuredClone(live), man:false, ratio:'full', orient:'auto', date:'off', mirror:false });
 }
-function enterRoom(items, set) { closeAll(); if (rec) stopRec(); room = { items, i:0 }; S = Object.assign(structuredClone(set), { double:false }); if (!set.redo) { S.zoom = 1; S.pan = [0,0]; S.focus = [.5,.5]; } delete S.redo; freeze = false; lastRoom = ''; pending = []; panel = panel === 'm' ? '' : panel; items[0].vid?.play().catch(() => {}); showMsg(); drawAll(); }
+function enterRoom(items, set) { closeAll(); if (rec) stopRec(); setWide(false); if (rec) stopRec(); room = { items, i:0 }; S = Object.assign(structuredClone(set), { double:false }); if (!set.redo) { S.zoom = 1; S.pan = [0,0]; S.focus = [.5,.5]; } delete S.redo; freeze = false; lastRoom = ''; pending = []; panel = panel === 'm' ? '' : panel; items[0].vid?.play().catch(() => {}); showMsg(); drawAll(); }
 function leaveRoom() { room?.items.forEach(i => { if (i.vid) { i.vid.pause(); URL.revokeObjectURL(i.vid.src); i.vid.remove(); } }); room = null; S = live; drawAll(); showMsg(); if (!track) startCam(); }
 function pickRoom(i) { room.items[room.i].vid?.pause(); room.i = i; room.items[i].vid?.play().catch(() => {}); lastRoom = ''; drawStrip(); lcd(); }
 async function redo(it) {
@@ -320,7 +333,7 @@ let lcdK = ''; function lcd() {
   const z = hwZoom && !room ? hwZoom : S.zoom; const zt = (+z).toFixed(1) + '×'; if ($('zoom').dataset.z !== zt) { $('zoom').dataset.z = zt; $('zoom').innerHTML = `<button aria-label="ซูม ${zt}"><span>${zt}</span></button>`; $('zoom').firstChild.onclick = () => { const z = hwZoom && !room ? hwZoom : S.zoom, L = [...(hwZoom && !room && caps.zoom.min < 1 ? [caps.zoom.min] : []), 1, 2, 3]; setZoom(L.find(x => x > z + .05) || L[0]); }; }
 }
 function setZoom(z) { if (hwZoom && !room) { hwZoom = clamp(z, caps.zoom.min, Math.min(caps.zoom.max, 10)); hw({ zoom:hwZoom }); } else S.zoom = clamp(z, 1, 6); lcd(); }
-function drawAll() { skin(); drawTop(); drawModes(); drawDial(); drawKit(); drawFire(); drawStrip(); lcd(); boxKey = ''; }
+function drawAll() { skin(); drawTop(); drawModes(); drawDial(); drawKit(); drawFire(); drawStrip(); fullBtn(); lcd(); boxKey = ''; }
 
 /* ---------- แตะโฟกัส บีบซูม ปัดเปลี่ยนฟิล์ม ---------- */
 { const pts = new Map(); let st = null;
@@ -419,7 +432,7 @@ function openView(i) {
   let sx = null; const s = $('stage'); s.onpointerdown = e => sx = e.clientX; s.onpointerup = e => { const dx = e.clientX - (sx ?? e.clientX); sx = null; if (Math.abs(dx) > 60 && x.type === 'photo') { if (dx < 0 && vi < items.length - 1) openView(vi + 1); else if (dx > 0 && vi) openView(vi - 1); } };
 }
 function closeAll() { if (sheet) closeSheet(); $('gal').hidden = true; $('viewer').hidden = true; $('viewer').innerHTML = ''; sel = null; }
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('ask').open) return; if (!$('viewer').hidden) $('v-x').click(); else if (!$('gal').hidden) $('g-x').click(); else if (sheet) closeSheet(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('ask').open) return; if (!$('viewer').hidden) $('v-x').click(); else if (!$('gal').hidden) $('g-x').click(); else if (sheet) closeSheet(); else if (wide) setWide(false); } });
 
 let adding = false;
 $('pick').onchange = async e => { const f = [...e.target.files]; e.target.value = ''; if (!f.length) return; if (adding && room) { const old = room.items, keep = S; room = null; await importFiles(f); if (room) { room.items = [...old, ...room.items]; room.i = old.length; S = Object.assign(keep, { pan:[0,0], zoom:1 }); drawAll(); } else { room = { items:old, i:0 }; S = keep; drawAll(); } } else importFiles(f); };
@@ -427,7 +440,7 @@ $('pick').onchange = async e => { const f = [...e.target.files]; e.target.value 
 /* ---------- เปิดแอป ---------- */
 $('cover').innerHTML = `<div class="lk" aria-hidden="true"></div><div class="ct"><h1>แสงรั่ว</h1><p>กล้องฟิล์มในมือถือ<br>กล้อง ${CAMERAS.length} รุ่น ฟิล์ม ${FILMS.length} แบบ เลนส์ ${LENSES.length} ตัว</p><button id="cap">เปิดกล้อง</button><small>รูปเก็บอยู่ในเครื่องของคุณ ไม่ถูกส่งไปที่ไหน</small></div>`;
 $('cap').onclick = async () => { opened = true; click('on'); $('cover').classList.add('off'); setTimeout(() => $('cover').hidden = true, 500); navigator.storage?.persist?.().catch(() => {}); await startCam(); };
-drawAll(); requestAnimationFrame(tick); addEventListener('resize', () => { boxKey = ''; requestAnimationFrame(() => ruler()); });
+drawAll(); requestAnimationFrame(tick); addEventListener('resize', () => { fillScreen(); boxKey = ''; requestAnimationFrame(() => ruler()); });
 document.fonts?.ready.then(() => { boxKey = ''; ruler(); });
 store.all().then(a => latest(a[0])).catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
