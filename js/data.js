@@ -126,6 +126,8 @@ export const CAMERAS = [
     kit:{ film:'ccd', lens:'std35', filter:'none', ratio:'4:3', frame:'none', date:'off', leak:0, dust:0, flash:0, orient:'l' } },
 ];
 export const RATIOS = { '3:2':3/2, '4:3':4/3, '1:1':1, '16:9':16/9, '65:24':65/24, 'full':0 };
+/* แสงรั่ว: [รหัส, ชื่อ, คำอธิบาย] */
+export const LEAKS = [['auto','สุ่มทุกภาพ','ไม่ซ้ำกันสักใบ'],['edge','ขอบฟิล์ม','ฝาหลังปิดไม่สนิท'],['streak','แถบพาด','ม่านแสงขวางภาพ'],['corner','มุมกล้อง','ซีลฟองน้ำเสื่อม'],['perf','ลอดรูฟิล์ม','แสงลอดรูหนามเตย'],['start','ต้นม้วน','ภาพแรก ไหม้ครึ่งใบ']];
 /* [รหัส, ชื่อ, เขียนข้อความได้] */
-export const FRAMES = [['instant','โพลารอยด์',1],['pastel','พาสเทล',1],['film','ฟิล์ม 135'],['contact','คอนแทกต์ชีต'],['album','อัลบั้มเก่า',1],['stamp','แสตมป์'],['slide','สไลด์'],['mf','ขอบดำ 120'],['white','ขอบขาว',1]];
+export const FRAMES = [['film','ฟิล์ม 135'],['instant','โพลารอยด์',1],['pastel','พาสเทล',1],['contact','คอนแทกต์ชีต'],['album','อัลบั้มเก่า',1],['stamp','แสตมป์'],['slide','สไลด์'],['mf','ขอบดำ 120'],['white','ขอบขาว',1]];
 export const by = (list, id) => list.find(x => x.id === id) || list[0];

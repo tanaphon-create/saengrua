@@ -62,13 +62,10 @@ vec3 get(vec2 u){
   float l=dot(c,vec3(.3,.59,.11)), sl=dot(s,vec3(.3,.59,.11)); c=l+(s-sl)*1.15;
   return c;
 }
-vec3 leak(vec2 u){
-  int s=int(uSeed*9973.); float a=rnd(ivec2(1,7),s), dr=uCine>0.?uT*.7:0.;
-  float side=a<.4?u.x:(a<.8?1.-u.x:u.y); float al=a<.8?u.y:u.x;
-  float n=vn(vec2(al*2.3+dr,uSeed*50.),s)*.75+vn(vec2(al*6.+dr*2.,uSeed*20.),s+1)*.25;
-  float d=side/(.08+.75*n*n+.001); float k=exp(-d*2.4);
-  float c2=length((u-vec2(rnd(ivec2(3,1),s),rnd(ivec2(4,1),s)))*vec2(1.,.6)); float bl=exp(-c2*c2*16.)*.35*step(.5,rnd(ivec2(5,1),s));
-  return vec3(1.,.24,.04)*k*1.1+vec3(1.,.72,.25)*k*k*.9+vec3(1.,.4,.15)*bl;
+uniform sampler2D uLk; uniform vec2 uLk0,uLk1;
+vec3 leak(vec2 u){ /* ลายแสงรั่วอยู่ในพิกัดของทั้งกรอบ ภาพเป็นแค่ช่องหนึ่งในนั้น; กล้องหนังให้แสงไหวตามเฟรม */
+  float p=1.; if(uCine>0.){ u+=vec2(vn(vec2(uT*1.3,1.),5)-.5,vn(vec2(uT*1.7,4.),6)-.5)*.3; p=.35+.9*vn(vec2(uT*2.2,9.),7); }
+  return texture(uLk,uLk0+u*uLk1).rgb*p;
 }
 void main(){
   float asp=uRes.x/uRes.y; vec2 q=(v-.5)*vec2(asp,1.); float rm=length(vec2(asp,1.))*.5, rn=length(q)/rm;
@@ -95,7 +92,7 @@ void main(){
   x=uUserCon>=0.? mix(x,smoothstep(0.,1.,x),uUserCon) : .5+(x-.5)*(1.+uUserCon*.7);
   L=dot(x,vec3(.3,.59,.11)); x=L+(x-L)*uUserSat;
   x=mix(x, x*.78+vec3(.15,.145,.155), uFade);
-  if(uLeak>0.){ vec3 l=clamp(leak(v)*uLeak*1.25,0.,1.); x=1.-(1.-clamp(x,0.,1.))*(1.-l); }
+  if(uLeak>0.){ vec3 l=clamp(leak(v)*uLeak,0.,1.); x=1.-(1.-clamp(x,0.,1.))*(1.-l); }
   if(uHasOv>0.){ vec4 t=texture(uOv,v); x=mix(x,t.rgb,t.a); }
   float lg=max(uRes.x,uRes.y); int ts=int(uT*(uCine>0.?18.:24.))+int(uSeed*777.);
   if(uDust>0.){
@@ -136,7 +133,7 @@ export class Engine {
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,3,-1,-1,3]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    this.src = this.tex(gl.MIRRORED_REPEAT); this.ov = this.tex(gl.CLAMP_TO_EDGE);
+    this.src = this.tex(gl.MIRRORED_REPEAT); this.ov = this.tex(gl.CLAMP_TO_EDGE); this.lk = this.tex(gl.CLAMP_TO_EDGE); this.lkKey = null;
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
   }
   tex(wrap) {
@@ -175,6 +172,7 @@ export class Engine {
     gl.activeTexture(gl.TEXTURE0);
     if (!o.keep) { gl.bindTexture(gl.TEXTURE_2D, this.src); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); }
     if (o.overlay) { if (this.ovKey !== o.overlay.key) { gl.bindTexture(gl.TEXTURE_2D, this.ov); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, o.overlay.cv); this.ovKey = o.overlay.key; } }
+    if (k.leak && this.lkKey !== k.leak.key) { gl.bindTexture(gl.TEXTURE_2D, this.lk); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, k.leak.cv); this.lkKey = k.leak.key; }
     const A = this.target('a', W, H); this.pass('lens', A, { uSrc:this.src }, { ...k.lens, uAsp: W / H });
     let img = A;
     if (o.acc && o.acc < 1) {
@@ -187,7 +185,7 @@ export class Engine {
     this.pass('bright', b1, { uA:img.t }, { uGainE:k.film.uGainE, uThr:k.thr, uPx:[1 / W, 1 / H] });
     this.pass('blur', b2, { uA:b1.t }, { uDir:[s / a, 0] }); this.pass('blur', b1, { uA:b2.t }, { uDir:[0, s] });
     this.pass('blur', e1, { uA:b1.t }, { uDir:[s * 5 / a, 0] }); this.pass('blur', e2, { uA:e1.t }, { uDir:[0, s * 5] });
-    this.pass('film', null, { uA:img.t, uB1:b1.t, uB2:e2.t, uOv:this.ov }, { ...k.film, uRes:[W, H], uHasOv: o.overlay ? 1 : 0 });
+    this.pass('film', null, { uA:img.t, uB1:b1.t, uB2:e2.t, uOv:this.ov, uLk:this.lk }, { ...k.film, uRes:[W, H], uHasOv: o.overlay ? 1 : 0 });
   }
 }
 
@@ -209,16 +207,17 @@ export function look(s, sw, sh, c = {}) {
   const dofA = s.man ? Math.max(0, Math.min(.03, .0068 * (5.6 / s.f - 1))) : 0;
   const mist = g.mist, step = Math.floor(t * 18);
   const j = cam.cine ? [Math.sin(step * 12.9) * .0011, Math.sin(step * 7.3) * .0018] : [0, 0];
+  const lk = s.leak > 0 ? leakMap(c.seed || .37, s.lk, cr.a < 1, f.bw, s.leak) : null, R = c.hole || [0, 0, 1, 1];
   const isoK = s.man ? Math.sqrt(s.iso / f.iso) : 1;
   return {
-    a: cr.a, crop: cr, thr: mist + l.soft > 0 ? .45 : .72,
+    a: cr.a, crop: cr, leak: lk, thr: mist + l.soft > 0 ? .45 : .72,
     lens: { uScale: cr.scale, uOff: cr.off, uMir: s.mirror ? -1 : 1, uJit: j, uFocus: [(s.focus[0] - .5) * cr.a, .5 - s.focus[1]],
       uBar:l.bar, uCA:l.ca, uEdge:l.edge, uSwirl:l.swirl, uTilt:l.tilt, uFish:l.fish, uPrism:g.prism, uDof: s.man ? Math.max(dofA, l.dof * Math.min(1.4, 2.8 / s.f)) : l.dof },
     film: { uMat:f.mat, uWB:[2 ** (.55 * k + .12 * tn), 2 ** (-.22 * tn), 2 ** (-.6 * k + .12 * tn)], uTint:g.tint, uGrad:g.grad, uPol:g.pol, uMist:mist, uStar:g.star,
       uGain:f.gain, uGam:f.gam, uLift:f.lift, uSh:f.sh, uHi:f.hi, uCon:f.con, uSat:f.sat, uBW: f.bw * s.str / 100, uBalance:f.base,
       uGainE: 2 ** Math.max(-7, Math.min(7, evOf(s))), uHal:f.hal * s.hal / 100, uSoft:l.soft, uStreak:l.streak,
       uVig: Math.min(1, l.vig + s.vig / 100), uFlash: c.flash ? .8 : 0, uFade:s.fade / 100, uStr:s.str / 100,
-      uGrain: Math.min(2.2, f.grain * s.grain / 100 * isoK), uGS:f.gs, uLeak:s.leak / 100, uSeed:c.seed || .37, uT:t % 1000, uDust:s.dust / 100,
+      uGrain: Math.min(2.2, f.grain * s.grain / 100 * isoK), uGS:f.gs, uLeak: s.leak > 0 ? 1 : 0, uLk0:[R[0], 1 - R[1] - R[3]], uLk1:[R[2], R[3]], uSeed:c.seed || .37, uT:t % 1000, uDust:s.dust / 100,
       uCine:cam.cine ? 1 : 0, uVhs:cam.vhs ? 1 : 0, uUserCon:s.con / 100, uUserSat:1 + s.sat / 100 }
   };
 }
@@ -264,6 +263,32 @@ export function assemble(list) {
   const { width:w, height:h } = list[0], cols = 2, rows = Math.ceil(list.length / 2), g = Math.round(Math.max(w, h) * .014);
   const c = mk(w * cols + g, h * rows + g * (rows - 1)), x = c.getContext('2d'); x.fillStyle = '#0b0a09'; x.fillRect(0, 0, c.width, c.height);
   list.forEach((im, i) => x.drawImage(im, (i % 2) * (w + g), (i >> 1) * (h + g))); return c;
+}
+/* ---------- แสงรั่ว ---------- ลายเดียวใช้ทั้งในช่องมอง วิดีโอ และรูปที่ล้าง; แกน a = ตามยาวม้วน, b = ขวางม้วน */
+export const FILMIC = ['film', 'contact', 'mf'];
+const lkCache = new Map(), LK = ['edge', 'edge', 'streak', 'streak', 'corner', 'corner', 'perf', 'start'];
+export function leakMap(seed, type, port, bw, amt) {
+  const key = [seed.toFixed(6), type || 'auto', port ? 1 : 0, bw ? 1 : 0, amt].join('|'); if (lkCache.has(key)) return lkCache.get(key);
+  let z = Math.floor(seed * 2147480000) + 11; const R = () => (z = z * 16807 % 2147483647) / 2147483647; for (let i = 0; i < 4; i++) R();
+  const G = Array.from({ length: 256 }, R), N = (x, y) => { const X = Math.floor(x), Y = Math.floor(y); let u = x - X, w = y - Y; u = u * u * (3 - 2 * u); w = w * w * (3 - 2 * w); const g = (p, q) => G[((p & 15) + (q & 15) * 16)]; return (g(X, Y) * (1 - u) + g(X + 1, Y) * u) * (1 - w) + (g(X, Y + 1) * (1 - u) + g(X + 1, Y + 1) * u) * w; };
+  const ker = { /* คืนค่าความแรงแสงที่จุด (a,b) */
+    edge() { const f = R() < .5, o = R() * 9, g = .16 + R() * .16; return (a, b) => { const n = N(a * 2.4 + o, 1.3) * .75 + N(a * 6 + o, 7.1) * .25, d = (f ? b : 1 - b) / (.05 + g * 3.2 * n * n); return 2.3 * Math.exp(-d * 1.7); }; },
+    streak() { const c = .14 + R() * .72, w = .03 + R() * .05, k = (R() - .5) * .22, o = R() * 9; return (a, b) => { const e = a - c - k * (b - .5) - (N(b * 2 + o, 3) - .5) * .1, v = .5 + .8 * N(b * 2.6 + o, 9); return 1.7 * v * Math.exp(-((e / w) ** 2)) + .55 * v * Math.exp(-((e / (w * 3.4)) ** 2)); }; },
+    corner() { const f = R() < .5, g = R() < .5, o = R() * 9, s = .3 + R() * .16; return (a, b) => { const p = f ? a : 1 - a, q = g ? b : 1 - b, d = Math.hypot(p, q * .8) / (s * (.7 + .6 * N(p * 3 + o, q * 3))); return 2.6 * Math.exp(-d * d * 1.5); }; },
+    perf() { const f = R() < .5, h = Array.from({ length: 10 }, () => .3 + R() * 1.1), o = R() * 9; return (a, b) => { const q = f ? b : 1 - b; let t = .5 * Math.exp(-q * 7); const i0 = Math.floor(a * 8); for (let i = i0 - 1; i <= i0 + 1; i++) { const e = a - (i + .5) / 8 - q * .1 * (N(o, 2) - .5), w = .024 + q * .085; t += 1.9 * h[i + 1] * Math.exp(-((e / w) ** 2)) * Math.exp(-q * 4.6); } return t; }; },
+    start() { const f = R() < .5, c = .16 + R() * .2, o = R() * 9; return (a, b) => { const e = ((f ? a : 1 - a) - c - (N(b * 2.2 + o, 5) - .5) * .13) / .1; return 3.5 / (1 + Math.exp(e * 2.1)) + .5 * Math.exp(-Math.max(0, e) * .5); }; } };
+  const pick = ker[type] ? [ker[type]()] : [ker[LK[Math.floor(R() * LK.length)]]()]; if (!ker[type] && R() < .35) { const x = ker.edge(); pick.push((a, b) => x(a, b) * .5); }
+  const n = 192, cv = mk(n, n), x = cv.getContext('2d'), D = x.createImageData(n, n), d = D.data;
+  for (let y = 0, i = 0; y < n; y++) for (let q = 0; q < n; q++, i += 4) { const u = (q + .5) / n, w = (y + .5) / n; let t = 0; for (const f of pick) t += port ? f(w, u) : f(u, w); t = Math.max(0, t - .015) * amt / 72;
+    /* แสงกินชั้นสีแดงก่อน แรงขึ้นจึงเป็นส้ม เหลือง แล้วขาว; ฟิล์มขาวดำเป็นหมอกขาว */
+    const r = 1 - Math.exp(-1.9 * t), g = 1 - Math.exp(-.62 * t ** 1.55), b = 1 - Math.exp(-.13 * t ** 2.3), m = 1 - Math.exp(-1.05 * t);
+    d[i] = 255 * (bw ? m : r); d[i + 1] = 255 * (bw ? m : g); d[i + 2] = 255 * (bw ? m : b); d[i + 3] = 255; }
+  x.putImageData(D, 0, 0); if (lkCache.size > 14) lkCache.delete(lkCache.keys().next().value); const out = { key, cv }; lkCache.set(key, out); return out;
+}
+/* ฉายแสงรั่วทับภาพนิ่ง; hole = เว้นช่องภาพไว้ (ช่องมองสด เชเดอร์วาดส่วนนั้นเอง) */
+export function burn(c, map, hole) {
+  const x = c.getContext('2d'); x.save(); if (hole) { x.beginPath(); x.rect(0, 0, c.width, c.height); x.rect(...hole); x.clip('evenodd'); }
+  x.globalCompositeOperation = 'screen'; x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(map.cv, 0, 0, c.width, c.height); x.restore(); return c;
 }
 /* im = ภาพจริง หรือ {width,height,live:true} เพื่อวาดเฉพาะกรอบ (เจาะช่องไว้วางทับช่องมอง) ; ผลมี .hole = ตำแหน่งภาพ */
 export function framed(im, kind, film, no, cap = '') {

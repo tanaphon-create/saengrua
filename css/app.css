@@ -76,11 +76,11 @@ button{border:0;background:none;padding:0;cursor:pointer}
 #rulerbox{display:flex;align-items:center}
 #ruler{flex:1;min-width:0;height:44px;touch-action:none;cursor:grab}
 #rz{width:46px;height:44px;display:grid;place-items:center;color:var(--mute)}#rz .ic{width:18px;height:18px}
-#kit{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:0 -10px}.foff{opacity:.5}#kit [data-k=frame] svg{width:28px;height:28px}
-#kit button{height:62px;padding:2px 4px;display:grid;grid-template-rows:1fr auto;justify-items:center;min-width:0;border-radius:12px;transition:background-color .15s}
+#kit{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));margin:0 -10px}.foff{opacity:.5}#kit [data-k=frame] svg,#kit [data-k=leak] svg{width:28px;height:28px}
+#kit button{height:62px;padding:2px 1px;display:grid;grid-template-rows:1fr auto;justify-items:center;min-width:0;border-radius:12px;transition:background-color .15s}
 #kit button:active,#kit button[aria-expanded=true]{background:var(--soft)}
 #kit .im{height:36px;display:grid;place-items:center}#kit svg{height:34px;width:auto;display:block}#kit [data-k=lens] svg{height:28px}
-#kit button>span:last-child{font-size:11.5px;line-height:1.6;font-weight:500;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#kit button>span:last-child{font-size:11px;line-height:1.6;font-weight:500;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .can{width:38px;height:24px;border-radius:4px;display:grid;place-items:center;font-weight:600;font-size:11.5px;line-height:1;box-shadow:inset 4px 0 0 #0000004d}
 .gel{width:26px;height:26px;border-radius:50%;display:block;background-color:#c9cdcf;box-shadow:inset 0 0 0 2.5px #2a2c2e}
 #fire{display:grid;grid-template-columns:1fr 1fr 80px 1fr 1fr;align-items:center;justify-items:center;height:78px}
@@ -122,6 +122,8 @@ button{border:0;background:none;padding:0;cursor:pointer}
 .len .ar{padding:18px;height:116px;display:grid;place-items:center}.len svg{height:80px;display:block}
 .gl .ar{display:grid;place-items:center;height:116px}.gl .gel{width:70px;height:70px;box-shadow:inset 0 0 0 5px #2a2c2e}
 [data-id].frm .ar{height:128px;background:var(--soft) center/contain no-repeat;background-origin:content-box;padding:10px}.frm b{text-align:center}
+.lkc .th{display:block;height:104px;background-size:cover;background-position:center}
+.amt{display:flex;align-items:center;gap:12px;padding:6px 20px 0;font-weight:500;min-height:52px}.amt[hidden]{display:none}.amt input{flex:1;min-width:0;height:44px;accent-color:var(--ink)}.amt output{width:44px;text-align:right;font-size:14px}.amt button{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:22px;background:var(--soft);font-weight:500}.amt .ic{width:17px;height:17px}
 .capt{padding:4px 20px 0}.capt input{width:100%;min-height:48px;border:0;border-radius:12px;background:var(--soft);padding:0 14px;font-size:16px;-webkit-user-select:text;user-select:text}
 .set{padding:0 20px;display:grid}
 .set>div,.set>label{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;border-bottom:1px solid var(--line);padding:6px 0;font-weight:500}
