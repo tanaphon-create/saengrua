@@ -10,6 +10,7 @@ export const FILMS = [
   F({ id:'slide', b:'Fujifilm', s:'Velvia 50', iso:50, cat:'สี', c:['#4b2b8a','#ffe35c'], d:'สไลด์สีอิ่มจัด วิวภูเขา ทะเล', mat:[1.16,-.1,-.06, -.08,1.16,-.08, -.05,-.12,1.17], con:.5, sat:1.28, grain:.1, gs:.8, hal:.03 }),
   F({ id:'clear', b:'Fujifilm', s:'Pro 400H', iso:400, cat:'สี', c:['#3f9fd8','#ffffff'], d:'โปร่ง สว่าง ออกฟ้านิด ๆ', gam:[.95,.9,.85], con:.05, sat:.95, sh:[-.012,.008,.03], hi:[-.01,.005,.012], lift:[.02,.03,.04], grain:.2, base:.18 }),
   F({ id:'ccd', b:'อื่น ๆ', s:'CCD 2003', iso:100, cat:'สี', c:['#aab4c2','#16202e'], d:'สีกล้องดิจิทัลรุ่นแรก ๆ', gam:[1,.98,.93], con:.4, sat:1.16, sh:[-.01,0,.022], grain:.22, gs:.7, hal:0 }),
+  F({ id:'x2d', b:'อื่น ๆ', s:'Digital 64', iso:64, cat:'สี', c:['#e6e8ea','#b8450a'], d:'ดิจิทัลใสคม สีธรรมชาติ แทบไม่มีเกรน', gam:[.97,.97,.96], con:.04, sat:1.03, lift:[.006,.006,.008], grain:.02, gs:.6, hal:0 }),
   F({ id:'neon', b:'CineStill', s:'800T', iso:800, cat:'หนัง', c:['#0e2a47','#ff5a4d'], d:'กลางคืน ไฟฟุ้งเป็นวงแดง', gam:[1.12,1,.86], con:.24, sat:1.1, sh:[-.02,.008,.04], hi:[.03,.0,-.02], grain:.46, hal:1 }),
   F({ id:'curtain', b:'Kodak', s:'Vision3 500T', iso:500, cat:'หนัง', c:['#7b1420','#f6dcae'], d:'โทนโรงหนัง ส้มตัดเขียวน้ำทะเล', con:.3, sat:.96, sh:[-.035,.01,.035], hi:[.05,.016,-.05], grain:.3, hal:.45 }),
   F({ id:'super8', b:'Kodak', s:'Super 8', iso:50, cat:'หนัง', c:['#a5642a','#fff0cf'], d:'หนังบ้านยุค 70 ซีดอุ่น', gam:[.88,.98,1.14], con:.16, sat:.86, lift:[.07,.045,.03], gain:[1,.96,.84], grain:.75, gs:1.6, hal:.3 }),
@@ -39,6 +40,7 @@ export const FILM_CATS = ['ทั้งหมด', ...ORDER.slice(0, -1), 'ข�
 const L = (o) => Object.assign({ zoom:1, bar:0, ca:0, edge:0, swirl:0, tilt:0, dof:0, fish:0, vig:.12, streak:0, soft:0, coat:'#4a6a8f' }, o);
 export const LENSES = [
   L({ id:'std35', n:'Leica Summicron 35', s:'Summicron', mm:'35', d:'ภาพตรงตามตาเห็น' }),
+  L({ id:'xcd55', n:'Hasselblad XCD 55V', s:'XCD 55V', mm:'55', d:'คมสะอาดทั้งภาพ ขอบไม่มืด', zoom:1.08, vig:.03, coat:'#2f6f7d' }),
   L({ id:'wide28', n:'Leica Elmarit 28', s:'Elmarit', mm:'28', d:'เก็บวิวเต็มเฟรม ขอบโค้งนิด ๆ', bar:.1, vig:.24, coat:'#7a5aa0' }),
   L({ id:'port85', n:'Canon FD 85', s:'Canon 85', mm:'85', d:'ซูมเข้า ฉากหลังละลาย', zoom:1.5, dof:.017, vig:.16, coat:'#3f8a68' }),
   L({ id:'swirl58', n:'Helios 44-2', s:'Helios 44', mm:'58', d:'ฉากหลังหมุนวนแบบเลนส์รัสเซีย', zoom:1.2, dof:.024, swirl:1, vig:.38, coat:'#b07a2a' }),
@@ -86,6 +88,9 @@ export const CAMERAS = [
   { id:'hassel', n:'Hasselblad 500C/M', s:'500C/M', d:'มีเดียมฟอร์แมตในสตูดิโอ คมและลึก', art:'box', col:['#d2d3d2', '#222324'], vf:'grid',
     skin:{ body:'#d5d6d5', ink:'#111213', acc:'#ff6a13' },
     kit:{ film:'e100', lens:'std35', filter:'none', ratio:'1:1', frame:'mf', date:'off', leak:0, dust:0, flash:0 } },
+  { id:'x2d', n:'Hasselblad X2D 100C', s:'X2D 100C', d:'ดิจิทัลมีเดียมฟอร์แมต ใสคม สีเป็นธรรมชาติ', art:'mless', col:['#4a4d50', '#2b2d2f'], vf:'grid',
+    skin:{ body:'#3b3e41', ink:'#f4f4f2', acc:'#ff7a1a' },
+    kit:{ film:'x2d', lens:'xcd55', filter:'none', ratio:'4:3', frame:'none', date:'off', leak:0, dust:0, flash:0 } },
   { id:'insta', n:'Polaroid 600', s:'Polaroid', d:'ภาพออกมาพร้อมกรอบขาว', art:'insta', col:['#f3f3f0', '#dcdcd8'], vf:'plain',
     skin:{ body:'#f6f6f4', ink:'#141414', acc:'#1f8fd6' },
     kit:{ film:'instant', lens:'std35', filter:'none', ratio:'1:1', frame:'instant', date:'off', leak:0, dust:0, flash:1 } },
