@@ -62,10 +62,10 @@ vec3 get(vec2 u){
   float l=dot(c,vec3(.3,.59,.11)), sl=dot(s,vec3(.3,.59,.11)); c=l+(s-sl)*1.15;
   return c;
 }
-uniform sampler2D uLk; uniform vec2 uLk0,uLk1;
-vec3 leak(vec2 u){ /* ลายแสงรั่วอยู่ในพิกัดของทั้งกรอบ ภาพเป็นแค่ช่องหนึ่งในนั้น; กล้องหนังให้แสงไหวตามเฟรม */
-  float p=1.; if(uCine>0.){ u+=vec2(vn(vec2(uT*1.3,1.),5)-.5,vn(vec2(uT*1.7,4.),6)-.5)*.3; p=.35+.9*vn(vec2(uT*2.2,9.),7); }
-  return texture(uLk,uLk0+u*uLk1).rgb*p;
+uniform sampler2D uLk; uniform vec2 uLk0,uLk1; uniform float uLkM;
+vec3 leak(vec2 u){ /* ลายแสงรั่วอยู่ในพิกัดของทั้งกรอบ ภาพเป็นแค่ช่องหนึ่งในนั้น; uLkM = ความเร็วที่แสงไหวในวิดีโอ */
+  float p=1.; if(uLkM>0.){ float t=uT*uLkM; u+=vec2(vn(vec2(t*1.3,1.),5)-.5,vn(vec2(t*1.7,4.),6)-.5)*.3; p=.62+.65*vn(vec2(t*2.2,9.),7); }
+  vec3 l=texture(uLk,uLk0+u*uLk1).rgb; return uLkM>0.?1.-pow(1.-min(l,.9961),vec3(p)):l;
 }
 void main(){
   float asp=uRes.x/uRes.y; vec2 q=(v-.5)*vec2(asp,1.); float rm=length(vec2(asp,1.))*.5, rn=length(q)/rm;
@@ -218,7 +218,7 @@ export function look(s, sw, sh, c = {}) {
       uGainE: 2 ** Math.max(-7, Math.min(7, evOf(s))), uHal:f.hal * s.hal / 100, uSoft:l.soft, uStreak:l.streak,
       uVig: Math.min(1, l.vig + s.vig / 100), uFlash: c.flash ? .8 : 0, uFade:s.fade / 100, uStr:s.str / 100,
       uGrain: Math.min(2.2, f.grain * s.grain / 100 * isoK), uGS:f.gs, uLeak: s.leak > 0 ? 1 : 0, uLk0:[R[0], 1 - R[1] - R[3]], uLk1:[R[2], R[3]], uSeed:c.seed || .37, uT:t % 1000, uDust:s.dust / 100,
-      uCine:cam.cine ? 1 : 0, uVhs:cam.vhs ? 1 : 0, uUserCon:s.con / 100, uUserSat:1 + s.sat / 100 }
+      uCine:cam.cine ? 1 : 0, uLkM: cam.cine ? 1 : c.move && !(s.lk in LKN) ? .55 : 0, uVhs:cam.vhs ? 1 : 0, uUserCon:s.con / 100, uUserSat:1 + s.sat / 100 }
   };
 }
 
@@ -266,7 +266,7 @@ export function assemble(list) {
 }
 /* ---------- แสงรั่ว ---------- ลายเดียวใช้ทั้งในช่องมอง วิดีโอ และรูปที่ล้าง; แกน a = ตามยาวม้วน, b = ขวางม้วน */
 export const FILMIC = ['film', 'contact', 'mf'];
-const lkCache = new Map(), LK = ['edge', 'edge', 'streak', 'streak', 'corner', 'corner', 'perf', 'start'];
+const lkCache = new Map(), LKN = { edge:1, streak:1, corner:1, perf:1, start:1 }, LK = ['edge', 'edge', 'streak', 'corner', 'corner', 'perf', 'ray', 'ray', 'ray', 'blob', 'blob', 'arc', 'arc', 'veil', 'start'];
 export function leakMap(seed, type, port, bw, amt) {
   const key = [seed.toFixed(6), type || 'auto', port ? 1 : 0, bw ? 1 : 0, amt].join('|'); if (lkCache.has(key)) return lkCache.get(key);
   let z = Math.floor(seed * 2147480000) + 11; const R = () => (z = z * 16807 % 2147483647) / 2147483647; for (let i = 0; i < 4; i++) R();
@@ -276,12 +276,25 @@ export function leakMap(seed, type, port, bw, amt) {
     streak() { const c = .14 + R() * .72, w = .03 + R() * .05, k = (R() - .5) * .22, o = R() * 9; return (a, b) => { const e = a - c - k * (b - .5) - (N(b * 2 + o, 3) - .5) * .1, v = .5 + .8 * N(b * 2.6 + o, 9); return 1.7 * v * Math.exp(-((e / w) ** 2)) + .55 * v * Math.exp(-((e / (w * 3.4)) ** 2)); }; },
     corner() { const f = R() < .5, g = R() < .5, o = R() * 9, s = .3 + R() * .16; return (a, b) => { const p = f ? a : 1 - a, q = g ? b : 1 - b, d = Math.hypot(p, q * .8) / (s * (.7 + .6 * N(p * 3 + o, q * 3))); return 2.6 * Math.exp(-d * d * 1.5); }; },
     perf() { const f = R() < .5, h = Array.from({ length: 10 }, () => .3 + R() * 1.1), o = R() * 9; return (a, b) => { const q = f ? b : 1 - b; let t = .5 * Math.exp(-q * 7); const i0 = Math.floor(a * 8); for (let i = i0 - 1; i <= i0 + 1; i++) { const e = a - (i + .5) / 8 - q * .1 * (N(o, 2) - .5), w = .024 + q * .085; t += 1.9 * h[i + 1] * Math.exp(-((e / w) ** 2)) * Math.exp(-q * 4.6); } return t; }; },
-    start() { const f = R() < .5, c = .16 + R() * .2, o = R() * 9; return (a, b) => { const e = ((f ? a : 1 - a) - c - (N(b * 2.2 + o, 5) - .5) * .13) / .1; return 3.5 / (1 + Math.exp(e * 2.1)) + .5 * Math.exp(-Math.max(0, e) * .5); }; } };
-  const pick = ker[type] ? [ker[type]()] : [ker[LK[Math.floor(R() * LK.length)]]()]; if (!ker[type] && R() < .35) { const x = ker.edge(); pick.push((a, b) => x(a, b) * .5); }
+    start() { const f = R() < .5, c = .16 + R() * .2, o = R() * 9; return (a, b) => { const e = ((f ? a : 1 - a) - c - (N(b * 2.2 + o, 5) - .5) * .13) / .1; return 3.5 / (1 + Math.exp(e * 2.1)) + .5 * Math.exp(-Math.max(0, e) * .5); }; },
+    /* สี่ทรงนี้ใช้เฉพาะตอนสุ่ม: วางที่ไหน เอียงเท่าไรก็ได้ */
+    ray() { const p = R(), q = R(), h = R() * Math.PI, C = Math.cos(h), Z = Math.sin(h), w1 = .015 + R() * .05, w2 = .08 + R() * .28, o = R() * 9; return (a, b) => { const e = (a - p) * C + (b - q) * Z, l = (b - q) * C - (a - p) * Z, w = e < 0 ? w1 : w2; return 2.1 * (.35 + N(l * 2 + o, 4)) * Math.exp(-((e / w) ** 2)); }; },
+    blob() { const p = R(), q = R(), h = R() * 3.1, C = Math.cos(h), Z = Math.sin(h), s = .1 + R() * .22, k = 1 + R() * 2.2, o = R() * 9; return (a, b) => { const x = (a - p) * C + (b - q) * Z, y = (b - q) * C - (a - p) * Z, d = Math.hypot(x / k, y) / (s * (.6 + .8 * N(a * 3 + o, b * 3))); return 2 * Math.exp(-d * d * 1.3); }; },
+    arc() { const h = R() * 6.3, far = .7 + R() * .9, p = .5 + Math.cos(h) * far, q = .5 + Math.sin(h) * far, rad = far + (R() - .5) * .7, w = .025 + R() * .09, o = R() * 9; return (a, b) => { const e = Math.hypot(a - p, b - q) - rad, v = .3 + N(a * 2.5 + o, b * 2.5); return 1.8 * v * Math.exp(-((e / w) ** 2)) + .5 * v * Math.exp(-((e / (w * 3)) ** 2)); }; },
+    veil() { const h = R() * 6.3, C = Math.cos(h), Z = Math.sin(h), o = R() * 9; return (a, b) => { const e = (a - .5) * C + (b - .5) * Z + .5; return 1.9 * Math.max(0, e) ** 2 * (.25 + 1.1 * N(a * 2 + o, b * 2)); }; } };
+  const pick = []; let holes = false, warp = 0, gain = 1, kg = .62, kb = .13;
+  if (LKN[type]) pick.push(ker[type]());
+  else { /* สุ่มจริง: 1–3 จุดซ้อนกัน คนละทรง คนละความแรง บิดรูป และสีคนละอุณหภูมิ */
+    const many = R(), count = many < .45 ? 1 : many < .85 ? 2 : 3; for (let i = 0; i < count; i++) { const nm = LK[Math.floor(R() * (LK.length - (i ? 1 : 0)))], f = ker[nm](), k = i ? .3 + R() * .6 : .75 + R() * .55; pick.push((a, b) => f(a, b) * k); if (nm === 'perf') holes = true; }
+    warp = holes ? 0 : R() * .09; gain = .6 + R() * .8; const h = R(); [kg, kb] = h < .25 ? [.3, .05] : h < .65 ? [.6, .12] : h < .9 ? [.88, .15] : [.46, .3]; kg *= .85 + R() * .3; }
   const n = 192, cv = mk(n, n), x = cv.getContext('2d'), D = x.createImageData(n, n), d = D.data;
-  for (let y = 0, i = 0; y < n; y++) for (let q = 0; q < n; q++, i += 4) { const u = (q + .5) / n, w = (y + .5) / n; let t = 0; for (const f of pick) t += port ? f(w, u) : f(u, w); t = Math.max(0, t - .015) * amt / 72;
+  const T = new Float32Array(n * n); let top = 0, cover = 0;
+  for (let y = 0, i = 0; y < n; y++) for (let q = 0; q < n; q++, i++) { const u = (q + .5) / n, w = (y + .5) / n; let a = port ? w : u, b = port ? u : w, t = 0; if (warp) { const a0 = a; a += (N(a * 3 + 2, b * 3 + 5) - .5) * warp; b += (N(a0 * 3 + 8, b * 3 + 1) - .5) * warp; }
+    for (const f of pick) t += f(a, b); T[i] = t = Math.max(0, t - .015) * gain; if (t > top) top = t; cover += 1 - Math.exp(-.62 * t ** 1.55); }
+  if (!LKN[type]) { cover /= n * n; const k = top < 1 ? 1 / Math.max(.05, top) : cover > .3 ? (.3 / cover) ** .8 : 1; if (k !== 1) for (let i = 0; i < T.length; i++) T[i] *= k; } /* จางจนไม่เห็นก็เร่ง กลบภาพหมดก็ลด */
+  for (let q = 0, i = 0; q < T.length; q++, i += 4) { const t = T[q] * amt / 72;
     /* แสงกินชั้นสีแดงก่อน แรงขึ้นจึงเป็นส้ม เหลือง แล้วขาว; ฟิล์มขาวดำเป็นหมอกขาว */
-    const r = 1 - Math.exp(-1.9 * t), g = 1 - Math.exp(-.62 * t ** 1.55), b = 1 - Math.exp(-.13 * t ** 2.3), m = 1 - Math.exp(-1.05 * t);
+    const r = 1 - Math.exp(-1.9 * t), g = 1 - Math.exp(-kg * t ** 1.55), b = 1 - Math.exp(-kb * t ** 2.3), m = 1 - Math.exp(-1.05 * t);
     d[i] = 255 * (bw ? m : r); d[i + 1] = 255 * (bw ? m : g); d[i + 2] = 255 * (bw ? m : b); d[i + 3] = 255; }
   x.putImageData(D, 0, 0); if (lkCache.size > 14) lkCache.delete(lkCache.keys().next().value); const out = { key, cv }; lkCache.set(key, out); return out;
 }

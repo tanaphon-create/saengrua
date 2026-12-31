@@ -59,6 +59,7 @@ function showMsg() {
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (rec) stopRec(); } else if (opened && !room && (!track || track.readyState === 'ended' || track.muted)) startCam(); else if (opened) vid.play().catch(() => {}); });
 
 /* ---------- วาดภาพสดในช่องมอง ---------- */
+const sd = () => room ? (seed + room.i * .37) % 1 : seed; /* ในห้องมืด แต่ละรูปได้ลายของตัวเอง ตรงกับตอนล้าง */
 const source = () => { if (room) { const it = room.items[room.i], e = it.vid || it.pv; return e && { el:e, w: e.videoWidth || e.width, h: e.videoHeight || e.height }; } return vid.videoWidth && vid.readyState >= 2 ? { el:vid, w:vid.videoWidth, h:vid.videoHeight } : null; };
 let last = 0, slow = 0, cap = 1280, boxKey = '', t0 = performance.now(), lastRoom = '';
 /* เต็มจอ: ภาพเต็มหน้าจอและถ่ายได้ตามที่เห็น; ถ้าใส่กรอบหรือกล้องหลายช็อต จะคงสัดส่วนเดิม */
@@ -77,9 +78,9 @@ for (const e of ['fullscreenchange', 'webkitfullscreenchange']) document.addEven
 let hole = null; /* ตำแหน่งภาพในกรอบฟิล์ม 0–1 ให้แสงรั่วต่อเนื่องจากภาพไปถึงขอบ */
 const liveFrame = () => video() ? 'none' : frameOf(S);
 function fit(a) {
-  const pad = wide ? 0 : 6, W = finder.clientWidth - pad, HH = finder.clientHeight - pad, fk = liveFrame(), no = room ? pref.no + 1 + room.i : pref.no + 1, spill = S.leak > 0 && FILMIC.includes(fk), k = [spill && [seed, S.leak, S.lk], a.toFixed(4), W, HH, fk, S.film, S.cap, no].join('|'); if (k === boxKey) return; boxKey = k;
+  const pad = wide ? 0 : 6, W = finder.clientWidth - pad, HH = finder.clientHeight - pad, fk = liveFrame(), no = room ? pref.no + 1 + room.i : pref.no + 1, spill = S.leak > 0 && FILMIC.includes(fk), k = [spill && [sd(), S.leak, S.lk], a.toFixed(4), W, HH, fk, S.film, S.cap, no].join('|'); if (k === boxKey) return; boxKey = k;
   const v = $('frcv'), on = fk !== 'none'; let r = a, f; v.hidden = !on; $('rig').classList.toggle('framed', on);
-  if (on) { const lg = Math.min(1100, Math.max(W, HH) * Math.min(2, devicePixelRatio || 1)); f = framed({ width: a >= 1 ? lg : lg * a, height: a >= 1 ? lg / a : lg, live:true }, fk, by(FILMS, S.film), no, S.cap); r = f.width / f.height; const [x, y, q, z] = f.hole; hole = spill ? [x / f.width, y / f.height, q / f.width, z / f.height] : null; if (spill) burn(f, leakMap(seed, S.lk, a < 1, by(FILMS, S.film).bw, S.leak), f.hole); } else hole = null;
+  if (on) { const lg = Math.min(1100, Math.max(W, HH) * Math.min(2, devicePixelRatio || 1)); f = framed({ width: a >= 1 ? lg : lg * a, height: a >= 1 ? lg / a : lg, live:true }, fk, by(FILMS, S.film), no, S.cap); r = f.width / f.height; const [x, y, q, z] = f.hole; hole = spill ? [x / f.width, y / f.height, q / f.width, z / f.height] : null; if (spill) burn(f, leakMap(sd(), S.lk, a < 1, by(FILMS, S.film).bw, S.leak), f.hole); } else hole = null;
   let w = W, h = W / r; if (h > HH) { h = HH; w = HH * r; } const g = $('rig').style; g.width = Math.floor(w) + 'px'; g.height = Math.floor(h) + 'px';
   if (on) { v.width = f.width; v.height = f.height; v.getContext('2d').drawImage(f, 0, 0); const [x, y, q, z] = f.hole; glass.style.inset = `${y / f.height * 100}% ${(1 - (x + q) / f.width) * 100}% ${(1 - (y + z) / f.height) * 100}% ${x / f.width * 100}%`; } else glass.style.inset = '0';
   marks(); }
@@ -95,7 +96,7 @@ function tick(now) {
   const a = crop(S, s.w, s.h).a; fit(a);
   if (room && !room.items[room.i].vid && !cam().cine && !cam().vhs) { const k = JSON.stringify(S) + room.i + seed + boxKey; if (k === lastRoom) return; lastRoom = k; }
   last = now; if (!rec && dt < 400) { slow = slow * .95 + dt * .05; if (slow > 45 && cap > 640 && !fps) { cap = Math.round(cap * .8); slow = 20; } }
-  const [W, H] = sizeFor(a), k = look(S, s.w, s.h, { t:(now - t0) / 1000, seed, flash:flashOn, hole });
+  const [W, H] = sizeFor(a), k = look(S, s.w, s.h, { t:(now - t0) / 1000, seed:sd(), flash:flashOn, hole, move: room ? !!room.items[room.i].vid : video() });
   try { eng.render(s.el, k, W, H, { overlay: overlay('live', S, W, H, room ? room.items[room.i].t : Date.now(), !!rec), acc: S.man && S.sh > 1/30 ? clamp(dt / 1000 / S.sh, .02, 1) : 1 }); } catch (e) { console.error(e); }
   if (rec) lcd();
 }
@@ -198,7 +199,7 @@ async function startRec() {
 function pauseRec() { const o = rec; if (!o) return; if (o.mr.state === 'recording') { o.mr.pause(); o.ms += performance.now() - o.since; o.since = 0; } else { o.mr.resume(); o.since = performance.now(); } drawFire(); lcd(); }
 async function stopRec() {
   const o = rec; if (!o || o.stopping) return; o.stopping = true; o.ms = o.elapsed(); o.since = 0; if (!o.th) o.th = thumb(view);
-  if (o.mr.state !== 'inactive') o.mr.stop(); rec = null; $('cam').classList.remove('rec'); $('seg-r').inert = false; if (caps.torch) hw({ torch:false }); click('on'); drawFire(); lcd();
+  if (o.mr.state !== 'inactive') o.mr.stop(); rec = null; $('cam').classList.remove('rec'); $('seg-r').inert = false; seed = Math.random(); if (caps.torch) hw({ torch:false }); click('on'); drawFire(); lcd();
   try { await keepVideo(o); } catch (e) { console.error(e); toast('บันทึกวิดีโอไม่สำเร็จ ลองอัดใหม่'); } o.mic?.getTracks().forEach(t => t.stop());
 }
 
@@ -245,7 +246,7 @@ async function developRoom() {
       } catch (e) { console.error(e); bad++; } }
   } finally { busy = false; persist(); $('toast').hidden = true; }
   if (!out.length) { drawFire(); if (bad) toast('ล้างไม่สำเร็จ ลองใหม่อีกครั้ง'); return; }
-  click('shut'); leaveRoom(); await openGal(out.map(x => x.id)); toast(`ล้างเสร็จ ${out.length} ชิ้น กดบันทึกลงเครื่องได้เลย${bad ? ` (ไม่สำเร็จ ${bad})` : ''}`, 3500);
+  click('shut'); leaveRoom(); seed = Math.random(); await openGal(out.map(x => x.id)); toast(`ล้างเสร็จ ${out.length} ชิ้น กดบันทึกลงเครื่องได้เลย${bad ? ` (ไม่สำเร็จ ${bad})` : ''}`, 3500);
 }
 
 /* ---------- วงแหวนปรับค่า ---------- */
@@ -388,7 +389,7 @@ function frameSheet(el) {
 async function framePreviews(el) {
   const s = source(), my = ++thumbs; if (!s || !lab) return; await queue; if (my !== thumbs) return; const a = crop(S, s.w, s.h).a, W = Math.round(a >= 1 ? 360 : 360 * a), H = Math.round(a >= 1 ? 360 / a : 360), im = mkc(W, H);
   try { lab.render(s.el, look({ ...S, leak:0 }, s.w, s.h, { seed, t:1 }), W, H); im.getContext('2d').drawImage(lab.cv, 0, 0); } catch { return; }
-  for (const b of el.querySelectorAll('.card')) { const k = b.dataset.id, f = by(FILMS, S.film), lk = S.leak > 0 && leakMap(seed, S.lk, a < 1, f.bw, S.leak), fm = FILMIC.includes(k); let c = im; if (lk && !fm) { c = mkc(W, H); c.getContext('2d').drawImage(im, 0, 0); burn(c, lk); } c = framed(c, k, f, pref.no + 1); if (lk && fm) burn(c, lk); b.querySelector('.ar').style.backgroundImage = `url(${c.toDataURL('image/jpeg', .85)})`; }
+  for (const b of el.querySelectorAll('.card')) { const k = b.dataset.id, f = by(FILMS, S.film), lk = S.leak > 0 && leakMap(sd(), S.lk, a < 1, f.bw, S.leak), fm = FILMIC.includes(k); let c = im; if (lk && !fm) { c = mkc(W, H); c.getContext('2d').drawImage(im, 0, 0); burn(c, lk); } c = framed(c, k, f, pref.no + 1); if (lk && fm) burn(c, lk); b.querySelector('.ar').style.backgroundImage = `url(${c.toDataURL('image/jpeg', .85)})`; }
 }
 function leakSheet(el) { /* สวิตช์ที่เปิดเองจะอยู่ต่อแม้เปลี่ยนกล้อง */
   const q = s => el.querySelector(s), on = () => S.leak > 0, sync = () => { q('#l-on').checked = on(); q('#l-amt').value = S.leak || S.lk1 || 80; q('#l-out').textContent = pc(+q('#l-amt').value); q('#l-more').hidden = !on(); el.querySelectorAll('.card').forEach(b => b.setAttribute('aria-pressed', on() && b.dataset.id === (S.lk || 'auto'))); persist(); drawKit(); drawDial(); };
@@ -401,7 +402,7 @@ function leakSheet(el) { /* สวิตช์ที่เปิดเองจ�
 async function leakPreviews(el) {
   const s = source(), my = ++thumbs; if (!s || !lab) return; await queue; if (my !== thumbs) return; const c = mkc(224, 224), g = by(FILMS, S.film);
   try { lab.render(s.el, look({ ...S, leak:0, man:false, orient:'auto', ratio:'1:1' }, s.w, s.h, { seed, t:1 }), 224, 224); c.getContext('2d').drawImage(lab.cv, 0, 0); } catch { return; }
-  for (const b of el.querySelectorAll('.card')) { const o = mkc(224, 224); o.getContext('2d').drawImage(c, 0, 0); burn(o, leakMap(seed, b.dataset.id, crop(S, s.w, s.h).a < 1, g.bw, S.leak || S.lk1 || 80)); b.querySelector('.th').style.backgroundImage = `url(${o.toDataURL('image/jpeg', .85)})`; }
+  for (const b of el.querySelectorAll('.card')) { const o = mkc(224, 224); o.getContext('2d').drawImage(c, 0, 0); burn(o, leakMap(sd(), b.dataset.id, crop(S, s.w, s.h).a < 1, g.bw, S.leak || S.lk1 || 80)); b.querySelector('.th').style.backgroundImage = `url(${o.toDataURL('image/jpeg', .85)})`; }
 }
 function choice(el, name, list, cur, on) { const d = el.querySelector(`[data-n=${name}]`); d.innerHTML = list.map(([k, n]) => `<button data-v="${k}" aria-pressed="${k === cur}">${n}</button>`).join(''); d.querySelectorAll('button').forEach(b => b.onclick = () => { d.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); on(b.dataset.v); persist(); boxKey = ''; lcd(); }); }
 function ratioSheet(el) {
